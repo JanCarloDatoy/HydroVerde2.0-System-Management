@@ -4,8 +4,8 @@ from django.utils import timezone
 
 class Reading(models.Model):
     ph = models.FloatField(null=True, blank=True)
-    temperature = models.FloatField(help_text="°C")
-    humidity = models.FloatField(help_text="% relative humidity")
+    temperature = models.FloatField(null=True, blank=True, help_text="°C")
+    humidity = models.FloatField(null=True, blank=True, help_text="% relative humidity")
     water_level = models.FloatField(null=True, blank=True, help_text="% of tank capacity")
     shade_net_active = models.BooleanField(null=True, blank=True, help_text="True when the shade net motor is running/deployed")
     source = models.CharField(max_length=20, default="direct", help_text="direct (WiFi/HTTP) or lorawan")

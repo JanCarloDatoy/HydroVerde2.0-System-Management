@@ -16,25 +16,39 @@ export default function Controls() {
 
   useEffect(() => {
     if (!token) return;
-    getRelayStates(token)
-      .then((states) => setActuatorStates((previous) => ({
-        ...previous,
-        valve: Boolean(states.relay_3),
-        fan: Boolean(states.relay_4),
-      })))
-      .catch(() => {});
+
+    const refresh = () => {
+      getRelayStates(token)
+        .then((states) => setActuatorStates((previous) => ({
+          ...previous,
+          water_pump: Boolean(states.relay_1),
+          fan: Boolean(states.relay_2),
+          nutrient_pump: Boolean(states.relay_4),
+        })))
+        .catch(() => {});
+    };
+
+    refresh();
+    const interval = setInterval(refresh, 1000);
+    return () => clearInterval(interval);
   }, [token]);
 
   if (loading) return null;
   if (!user) return <Redirect href="/auth/login" />;
 
-  const toggleActuator = (actuator: 'water_pump' | 'nutrient_pump' | 'valve' | 'air_pump' | 'led_light' | 'fan') => {
+  const toggleActuator = async (actuator: 'water_pump' | 'nutrient_pump' | 'fan') => {
+    if (!token) return;
     const newState = !actuatorStates[actuator];
-    controlActuator(actuator, newState);
     setActuatorStates((previous) => ({ ...previous, [actuator]: newState }));
 
-    if (token && actuator === 'valve') setRelayStates(token, { relay_3: newState }).catch(() => {});
-    if (token && actuator === 'fan') setRelayStates(token, { relay_4: newState }).catch(() => {});
+    try {
+      if (actuator === 'water_pump') await setRelayStates(token, { relay_1: newState });
+      if (actuator === 'fan') await setRelayStates(token, { relay_2: newState });
+      if (actuator === 'nutrient_pump') await setRelayStates(token, { relay_4: newState });
+      controlActuator(actuator, newState);
+    } catch {
+      setActuatorStates((previous) => ({ ...previous, [actuator]: !newState }));
+    }
   };
 
   const ActuatorCard = ({ 
@@ -94,39 +108,18 @@ export default function Controls() {
               onToggle={() => toggleActuator('water_pump')}
             />
             <ActuatorCard
-              name="Nutrient Pump"
+              name="pH Pump"
               icon="flask"
               state={actuatorStates.nutrient_pump}
               color={colors.leaf}
               onToggle={() => toggleActuator('nutrient_pump')}
-            />
-            <ActuatorCard
-              name="Valve"
-              icon="swap-horizontal"
-              state={actuatorStates.valve}
-              color="#FF9800"
-              onToggle={() => toggleActuator('valve')}
             />
           </View>
 
           <Text style={styles.sectionTitle}>Environment Control</Text>
           <View style={styles.actuatorGrid}>
             <ActuatorCard
-              name="Air Pump"
-              icon="wind"
-              state={actuatorStates.air_pump}
-              color="#9C27B0"
-              onToggle={() => toggleActuator('air_pump')}
-            />
-            <ActuatorCard
-              name="LED Light"
-              icon="sunny"
-              state={actuatorStates.led_light}
-              color="#FFC107"
-              onToggle={() => toggleActuator('led_light')}
-            />
-            <ActuatorCard
-              name="Fan"
+              name="Reservoir Fan"
               icon="fan"
               state={actuatorStates.fan}
               color="#607D8B"

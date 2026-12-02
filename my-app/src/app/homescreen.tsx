@@ -18,9 +18,12 @@ function getGreeting() {
 export default function HomeScreen() {
   const router = useRouter();
   const { user, loading, token, signOut } = useAuth();
-  const [fanOn, setFanOn] = useState(false);
-  const [relayBusy, setRelayBusy] = useState(false);
- 
+  const [waterPumpOn, setWaterPumpOn] = useState(false);
+  const [reservoirFanOn, setReservoirFanOn] = useState(false);
+  const [phPumpOn, setPhPumpOn] = useState(false);
+  const [relayBusy, setRelayBusy] = useState<1 | 2 | 4 | null>(null);
+  const [relayError, setRelayError] = useState('');
+
   useEffect(() => {
     if (!token) return;
 
@@ -28,13 +31,16 @@ export default function HomeScreen() {
     const refreshRelayState = () => {
       getRelayStates(token)
         .then((states) => {
-          if (active) setFanOn(Boolean(states.relay_4));
+          if (!active) return;
+          setWaterPumpOn(Boolean(states.relay_1));
+          setReservoirFanOn(Boolean(states.relay_2));
+          setPhPumpOn(Boolean(states.relay_4));
         })
         .catch(() => {});
     };
 
     refreshRelayState();
-    const interval = setInterval(refreshRelayState, 3000);
+    const interval = setInterval(refreshRelayState, 1000);
     return () => {
       active = false;
       clearInterval(interval);
@@ -51,17 +57,19 @@ export default function HomeScreen() {
     router.replace('/auth/login');
   };
  
-  const toggleFan = async () => {
-    if (!token || relayBusy) return;
-    const nextState = !fanOn;
-    setRelayBusy(true);
+  const toggleRelay = async (channel: 1 | 2 | 4, currentState: boolean, setState: (value: boolean) => void) => {
+    if (!token || relayBusy !== null) return;
+    const nextState = !currentState;
+    setRelayBusy(channel);
+    setRelayError('');
+    setState(nextState);
     try {
-      const states = await setRelayStates(token, { relay_4: nextState });
-      setFanOn(Boolean(states.relay_4));
-    } catch {
-      // Keep the previous UI state if the server request fails.
+      await setRelayStates(token, { [`relay_${channel}`]: nextState });
+    } catch (error: unknown) {
+      setState(currentState);
+      setRelayError(error instanceof Error ? error.message : 'Relay update failed.');
     } finally {
-      setRelayBusy(false);
+      setRelayBusy(null);
     }
   };
  
@@ -96,30 +104,87 @@ export default function HomeScreen() {
           <Text style={styles.section}>Greenhouse status</Text>
           <SensorDashboard />
 
-          <Text style={styles.section}>Manual fan control</Text>
-          <View style={styles.fanControl}>
-            <View>
-              <Text style={styles.fanLabel}>Fan</Text>
+          <Text style={styles.section}>Manual controls</Text>
+          {!!relayError && <Text style={styles.relayError}>{relayError}</Text>}
+          <View style={styles.controls}>
+            <View style={styles.control}>
+              <Text style={styles.controlLabel}>Water Pump</Text>
               <View style={styles.statusRow}>
-                <View style={[styles.statusDot, { backgroundColor: fanOn ? colors.leaf : colors.muted }]} />
-                <Text style={[styles.fanStatus, { color: fanOn ? colors.leaf : colors.muted }]}>
-                  {fanOn ? 'TURNED ON' : 'TURNED OFF'}
+                <View style={[styles.statusDot, { backgroundColor: waterPumpOn ? colors.leaf : colors.muted }]} />
+                <Text style={[styles.controlStatus, { color: waterPumpOn ? colors.leaf : colors.muted }]}>
+                  {waterPumpOn ? 'TURNED ON' : 'TURNED OFF'}
                 </Text>
               </View>
             </View>
             <Pressable
-              onPress={toggleFan}
-              disabled={relayBusy}
+              onPress={() => toggleRelay(1, waterPumpOn, setWaterPumpOn)}
+              disabled={relayBusy !== null && relayBusy !== 1}
               accessibilityRole="button"
-              accessibilityLabel={fanOn ? 'Turn fan off' : 'Turn fan on'}
+              accessibilityLabel={waterPumpOn ? 'Turn water pump off' : 'Turn water pump on'}
               style={({ pressed }) => [
-                styles.fanButton,
-                fanOn && styles.fanButtonActive,
-                pressed && styles.fanButtonPressed,
-                relayBusy && styles.fanButtonDisabled,
+                styles.controlButton,
+                waterPumpOn && styles.controlButtonActive,
+                pressed && styles.controlButtonPressed,
+                relayBusy === 1 && styles.controlButtonDisabled,
               ]}
             >
-              {relayBusy
+              {relayBusy === 1
+                ? <ActivityIndicator size="small" color="#fff" />
+                : <Ionicons name="power" size={24} color="#fff" />}
+            </Pressable>
+          </View>
+
+          <View style={styles.controls}>
+            <View style={styles.control}>
+              <Text style={styles.controlLabel}>Reservoir Fan</Text>
+              <View style={styles.statusRow}>
+                <View style={[styles.statusDot, { backgroundColor: reservoirFanOn ? colors.leaf : colors.muted }]} />
+                <Text style={[styles.controlStatus, { color: reservoirFanOn ? colors.leaf : colors.muted }]}>
+                  {reservoirFanOn ? 'TURNED ON' : 'TURNED OFF'}
+                </Text>
+              </View>
+            </View>
+            <Pressable
+              onPress={() => toggleRelay(2, reservoirFanOn, setReservoirFanOn)}
+              disabled={relayBusy !== null && relayBusy !== 2}
+              accessibilityRole="button"
+              accessibilityLabel={reservoirFanOn ? 'Turn reservoir fan off' : 'Turn reservoir fan on'}
+              style={({ pressed }) => [
+                styles.controlButton,
+                reservoirFanOn && styles.controlButtonActive,
+                pressed && styles.controlButtonPressed,
+                relayBusy === 2 && styles.controlButtonDisabled,
+              ]}
+            >
+              {relayBusy === 2
+                ? <ActivityIndicator size="small" color="#fff" />
+                : <Ionicons name="power" size={24} color="#fff" />}
+            </Pressable>
+          </View>
+
+          <View style={styles.controls}>
+            <View style={styles.control}>
+              <Text style={styles.controlLabel}>pH Pump</Text>
+              <View style={styles.statusRow}>
+                <View style={[styles.statusDot, { backgroundColor: phPumpOn ? colors.leaf : colors.muted }]} />
+                <Text style={[styles.controlStatus, { color: phPumpOn ? colors.leaf : colors.muted }]}>
+                  {phPumpOn ? 'TURNED ON' : 'TURNED OFF'}
+                </Text>
+              </View>
+            </View>
+            <Pressable
+              onPress={() => toggleRelay(4, phPumpOn, setPhPumpOn)}
+              disabled={relayBusy !== null && relayBusy !== 4}
+              accessibilityRole="button"
+              accessibilityLabel={phPumpOn ? 'Turn pH pump off' : 'Turn pH pump on'}
+              style={({ pressed }) => [
+                styles.controlButton,
+                phPumpOn && styles.controlButtonActive,
+                pressed && styles.controlButtonPressed,
+                relayBusy === 4 && styles.controlButtonDisabled,
+              ]}
+            >
+              {relayBusy === 4
                 ? <ActivityIndicator size="small" color="#fff" />
                 : <Ionicons name="power" size={24} color="#fff" />}
             </Pressable>
@@ -178,7 +243,7 @@ const styles = StyleSheet.create({
     letterSpacing: -1,
     marginTop: 2,
   },
-  fanControl: {
+  controls: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -187,7 +252,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.mist,
     marginTop: 16,
   },
-  fanLabel: {
+  control: {
+    flex: 1,
+  },
+  controlLabel: {
     fontSize: 16,
     color: colors.ink,
     fontWeight: '500',
@@ -203,7 +271,7 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     marginRight: 7,
   },
-  fanButton: {
+  controlButton: {
     width: 52,
     height: 52,
     borderRadius: 26,
@@ -211,19 +279,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.muted,
   },
-  fanButtonActive: {
+  controlButtonActive: {
     backgroundColor: colors.leaf,
   },
-  fanButtonPressed: {
+  controlButtonPressed: {
     opacity: 0.8,
   },
-  fanButtonDisabled: {
+  controlButtonDisabled: {
     opacity: 0.6,
   },
-  fanStatus: {
+  controlStatus: {
     fontSize: 14,
     fontWeight: '800',
     marginTop: 4,
+  },
+  relayError: {
+    color: colors.error,
+    backgroundColor: '#FBEAE8',
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 4,
   },
 });
 

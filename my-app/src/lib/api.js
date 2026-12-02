@@ -13,6 +13,8 @@ function firstError(data) {
 
 async function request(path, { method = 'GET', body, token } = {}) {
   let res;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
   try {
     res = await fetch(`${BASE_URL}${path}`, {
       method,
@@ -21,9 +23,12 @@ async function request(path, { method = 'GET', body, token } = {}) {
         ...(token ? { Authorization: `Token ${token}` } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
     });
   } catch {
     throw new Error('Cannot reach the server. Check your connection.');
+  } finally {
+    clearTimeout(timeout);
   }
   const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) {

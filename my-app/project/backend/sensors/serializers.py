@@ -10,10 +10,15 @@ class ReadingSerializer(serializers.ModelSerializer):
     temperature = serializers.FloatField(min_value=-40, max_value=100, required=False, allow_null=True)
 
     def validate(self, attrs):
-        if attrs.get("temperature") is None:
-            raise serializers.ValidationError({"temperature": "This field is required."})
-        if attrs.get("humidity") is None:
-            raise serializers.ValidationError({"humidity": "This field is required."})
+        has_probe_data = attrs.get("ph") is not None or attrs.get("water_level") is not None
+        if has_probe_data:
+            if not any(attrs.get(field) is not None for field in ("ph", "temperature", "water_level")):
+                raise serializers.ValidationError("At least one sensor value is required.")
+        else:
+            if attrs.get("temperature") is None:
+                raise serializers.ValidationError({"temperature": "This field is required."})
+            if attrs.get("humidity") is None:
+                raise serializers.ValidationError({"humidity": "This field is required."})
         return attrs
 
     class Meta:

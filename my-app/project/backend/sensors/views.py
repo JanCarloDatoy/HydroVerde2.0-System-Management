@@ -17,7 +17,14 @@ from .serializers import ReadingSerializer
 
 
 def save_and_broadcast(data, source, device_id=""):
-    s = ReadingSerializer(data=data)
+    incoming = dict(data)
+    if device_id:
+        previous = Reading.objects.filter(device_id=device_id).first()
+        if previous:
+            for field in ("ph", "temperature", "humidity", "water_level", "shade_net_active"):
+                if incoming.get(field) is None:
+                    incoming[field] = getattr(previous, field)
+    s = ReadingSerializer(data=incoming)
     s.is_valid(raise_exception=True)
     reading = s.save(source=source, device_id=device_id)
     out = ReadingSerializer(reading).data
@@ -34,7 +41,8 @@ class ReadingIngestView(APIView):
     permission_classes = [HasDeviceKey]
 
     def post(self, request):
-        return Response(save_and_broadcast(request.data, "direct"), status=status.HTTP_201_CREATED)
+        device_id = request.headers.get("X-Device-ID", "")
+        return Response(save_and_broadcast(request.data, "direct", device_id), status=status.HTTP_201_CREATED)
 
 
 class LoRaWANUplinkView(APIView):
@@ -71,6 +79,8 @@ class ReadingHistoryView(generics.ListAPIView):
         return Reading.objects.all()[:limit]
 
 
+CACHE_RELAY_1 = "hydroverde_relay_1"
+CACHE_RELAY_2 = "hydroverde_relay_2"
 CACHE_RELAY_3 = "hydroverde_relay_3"
 CACHE_RELAY_4 = "hydroverde_relay_4"
 
@@ -92,6 +102,8 @@ class RelayControlView(APIView):
     def get(self, request):
         return Response(
             {
+                "relay_1": bool(cache.get(CACHE_RELAY_1, False)),
+                "relay_2": bool(cache.get(CACHE_RELAY_2, False)),
                 "relay_3": bool(cache.get(CACHE_RELAY_3, False)),
                 "relay_4": bool(cache.get(CACHE_RELAY_4, False)),
             }
@@ -111,10 +123,9 @@ class RelayControlView(APIView):
                     status=status.HTTP_401_UNAUTHORIZED,
                 )
 
-        relay_3 = request.data.get("relay_3")
-        relay_4 = request.data.get("relay_4")
-        if relay_3 is not None:
-            cache.set(CACHE_RELAY_3, bool(relay_3), timeout=None)
-        if relay_4 is not None:
-            cache.set(CACHE_RELAY_4, bool(relay_4), timeout=None)
+        for channel in range(1, 5):
+            field = f"relay_{channel}"
+            value = request.data.get(field)
+            if value is not None:
+                cache.set(globals()[f"CACHE_RELAY_{channel}"], bool(value), timeout=None)
         return self.get(request)
