@@ -104,6 +104,21 @@ export default function HomeScreen() {
           <Text style={styles.section}>Greenhouse status</Text>
           <SensorDashboard />
 
+          <Pressable
+            onPress={() => router.push('/reports')}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.reportsButton, pressed && styles.reportsButtonPressed]}
+          >
+            <View style={styles.reportsIcon}>
+              <Ionicons name="document-text-outline" size={22} color={colors.leaf} />
+            </View>
+            <View style={styles.reportsCopy}>
+              <Text style={styles.reportsTitle}>Generate a report</Text>
+              <Text style={styles.reportsSubtitle}>Review sensor trends and export a summary</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.muted} />
+          </Pressable>
+
           <Text style={styles.section}>Manual controls</Text>
           {!!relayError && <Text style={styles.relayError}>{relayError}</Text>}
           <View style={styles.controls}>
@@ -235,6 +250,29 @@ const styles = StyleSheet.create({
     marginTop: 28,
     marginBottom: 12,
   },
+  reportsButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.mist,
+    borderRadius: 16,
+    padding: 14,
+    marginTop: 16,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  reportsButtonPressed: { opacity: 0.75 },
+  reportsIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#E8F5E9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  reportsCopy: { flex: 1 },
+  reportsTitle: { fontSize: 15, fontWeight: '700', color: colors.ink, marginBottom: 3 },
+  reportsSubtitle: { fontSize: 12, color: colors.muted },
   greeting: { fontSize: 22, color: colors.muted, fontWeight: '500' },
   name: {
     fontSize: 44,

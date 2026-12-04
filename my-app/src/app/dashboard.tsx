@@ -151,6 +151,12 @@ export default function Dashboard() {
               </View>
               <Text style={styles.actionLabel}>Devices</Text>
             </AnimatedButton>
+            <AnimatedButton style={styles.actionCard} onPress={() => router.push('/reports')}>
+              <View style={[styles.actionIcon, { backgroundColor: '#E8F5E9' }]}>
+                <Ionicons name="document-text-outline" size={28} color={colors.leaf} />
+              </View>
+              <Text style={styles.actionLabel}>Reports</Text>
+            </AnimatedButton>
             <AnimatedButton style={styles.actionCard} onPress={handleLogout}>
               <View style={[styles.actionIcon, { backgroundColor: '#FFEBEE' }]}>
                 <Ionicons name="log-out-outline" size={28} color="#F44336" />

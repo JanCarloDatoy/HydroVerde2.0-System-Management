@@ -32,7 +32,10 @@ SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'dev-only-change-me')
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DJANGO_DEBUG', '1') == '1'
 
-ALLOWED_HOSTS = os.environ.get('DJANGO_ALLOWED_HOSTS', '*').split(',')
+ALLOWED_HOSTS = os.environ.get(
+    'DJANGO_ALLOWED_HOSTS',
+    os.environ.get('RENDER_EXTERNAL_HOSTNAME', '*'),
+).split(',')
 
 
 # Application definition
@@ -87,16 +90,21 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-# Local database: SQLite file. Always used by the app.
+# Local development uses SQLite unless a deployment database URL is configured.
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
     }
 }
-# Cloud database: Supabase Postgres. Enabled when SUPABASE_DB_URL is set in .env.
-# Data is copied there with:  python manage.py sync_supabase
-if os.environ.get('SUPABASE_DB_URL'):
+# Use the deployment database as the primary database when configured.
+if os.environ.get('DATABASE_URL'):
+    _url = os.environ['DATABASE_URL']
+    DATABASES['default'] = dj_database_url.parse(
+        _url, conn_max_age=600, ssl_require=not _url.startswith('sqlite')
+    )
+# Optional Supabase target used by the local sync_supabase command.
+elif os.environ.get('SUPABASE_DB_URL'):
     _url = os.environ['SUPABASE_DB_URL']
     DATABASES['supabase'] = dj_database_url.parse(
         _url, conn_max_age=600, ssl_require=not _url.startswith('sqlite')
@@ -156,7 +164,12 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
 }
 
-CORS_ALLOW_ALL_ORIGINS = DEBUG  # tighten for production
+CORS_ALLOW_ALL_ORIGINS = DEBUG
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',')
+    if origin.strip()
+]
 
 ASGI_APPLICATION = 'config.asgi.application'
 # In-memory is fine for one dev server. Use channels-redis in production.

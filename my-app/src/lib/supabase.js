@@ -13,3 +13,16 @@ export const supabase =
         auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
       })
     : null;
+
+export async function getSupabaseReadingHistory(limit = 1000) {
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from(READINGS_TABLE)
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (error) throw new Error(`Could not load Supabase readings: ${error.message}`);
+  return data ?? [];
+}

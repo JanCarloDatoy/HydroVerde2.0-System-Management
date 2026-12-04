@@ -35,6 +35,19 @@ npm run reset-project
 
 This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
 
+## Deploy the HydroVerde app
+
+The web app is in `my-app` and is configured for Vercel. Set the Vercel project root directory to `my-app`; `vercel.json` builds the Expo web export into `dist`.
+
+The Django API and readings database are configured in `render.yaml` at the repository root. Create a Render Blueprint from this repository, then:
+
+1. Copy the API's public URL into the Vercel environment variable `EXPO_PUBLIC_API_URL`, ending in `/api`, and redeploy the web app.
+2. Set the Render API environment variable `CORS_ALLOWED_ORIGINS` to the exact Vercel site origin (for example, `https://your-app.vercel.app`) and redeploy the API.
+3. Copy the generated `DEVICE_API_KEY` from Render into the device firmware configuration, update its API URLs to the deployed HTTPS API, and reflash the devices. Never commit the generated key.
+4. If devices write readings directly to Supabase, also configure `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in Vercel. The report page reads from both configured sources.
+
+The Render Blueprint uses free resources for a demo. Free web services can sleep after inactivity, and free Postgres databases expire after 30 days. The hosted database starts empty; readings on the local development database are not copied automatically. Upgrade to persistent paid resources before relying on long-term reports.
+
 ### Other setup steps
 
 - To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
