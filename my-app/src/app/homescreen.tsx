@@ -1,11 +1,17 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Redirect, useRouter } from 'expo-router';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import SensorDashboard from '../components/SensorDashboard';
 import { useAuth } from '../lib/AuthContext';
-import { getRelayStates, setRelayStates } from '../lib/api';
+import {
+  createTelegramLink,
+  disconnectTelegram,
+  getRelayStates,
+  getTelegramStatus,
+  setRelayStates,
+} from '../lib/api';
 import { colors } from '../lib/theme';
  
 function getGreeting() {
@@ -23,6 +29,21 @@ export default function HomeScreen() {
   const [exhaustFanOn, setExhaustFanOn] = useState(false);
   const [relayBusy, setRelayBusy] = useState<1 | 3 | 4 | null>(null);
   const [relayError, setRelayError] = useState('');
+  const [telegramConnected, setTelegramConnected] = useState(false);
+  const [telegramPending, setTelegramPending] = useState(false);
+  const [telegramBusy, setTelegramBusy] = useState(false);
+  const [telegramError, setTelegramError] = useState('');
+
+  const refreshTelegramStatus = useCallback(async () => {
+    if (!token) return;
+    try {
+      const status = await getTelegramStatus(token);
+      setTelegramConnected(Boolean(status.connected));
+      if (status.connected) setTelegramPending(false);
+    } catch (error: unknown) {
+      setTelegramError(error instanceof Error ? error.message : 'Unable to load Telegram status.');
+    }
+  }, [token]);
 
   useEffect(() => {
     if (!token) return;
@@ -46,6 +67,34 @@ export default function HomeScreen() {
       clearInterval(interval);
     };
   }, [token]);
+
+  useEffect(() => {
+    refreshTelegramStatus();
+  }, [refreshTelegramStatus]);
+
+  useEffect(() => {
+    if (!token || !telegramPending || telegramConnected) return undefined;
+
+    let active = true;
+    const checkStatus = () => {
+      getTelegramStatus(token)
+        .then((status) => {
+          if (!active) return;
+          setTelegramConnected(Boolean(status.connected));
+          if (status.connected) setTelegramPending(false);
+        })
+        .catch((error: unknown) => {
+          if (active) {
+            setTelegramError(error instanceof Error ? error.message : 'Unable to load Telegram status.');
+          }
+        });
+    };
+    const interval = setInterval(checkStatus, 3000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [token, telegramPending, telegramConnected]);
  
   if (loading) return null;
   if (!user) return <Redirect href="/auth/login" />;
@@ -55,6 +104,37 @@ export default function HomeScreen() {
   const handleLogout = async () => {
     await signOut();
     router.replace('/auth/login');
+  };
+
+  const handleTelegramConnect = async () => {
+    if (!token) return;
+    setTelegramBusy(true);
+    setTelegramError('');
+    try {
+      const link = await createTelegramLink(token);
+      setTelegramPending(true);
+      await Linking.openURL(link.url);
+    } catch (error: unknown) {
+      setTelegramPending(false);
+      setTelegramError(error instanceof Error ? error.message : 'Unable to open Telegram.');
+    } finally {
+      setTelegramBusy(false);
+    }
+  };
+
+  const handleTelegramDisconnect = async () => {
+    if (!token) return;
+    setTelegramBusy(true);
+    setTelegramError('');
+    try {
+      await disconnectTelegram(token);
+      setTelegramConnected(false);
+      setTelegramPending(false);
+    } catch (error: unknown) {
+      setTelegramError(error instanceof Error ? error.message : 'Unable to disconnect Telegram.');
+    } finally {
+      setTelegramBusy(false);
+    }
   };
  
   const toggleRelay = async (channel: 1 | 3 | 4, currentState: boolean, setState: (value: boolean) => void) => {
@@ -133,6 +213,40 @@ export default function HomeScreen() {
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.muted} />
           </Pressable>
+
+          <View style={styles.telegramCard}>
+            <View style={styles.telegramHeader}>
+              <View style={styles.telegramIcon}>
+                <Ionicons name="paper-plane-outline" size={22} color={colors.leaf} />
+              </View>
+              <View style={styles.telegramCopy}>
+                <Text style={styles.telegramTitle}>Telegram alerts</Text>
+                <Text style={styles.telegramStatus}>
+                  {telegramConnected ? 'Connected' : telegramPending ? 'Waiting for you to press Start…' : 'Not connected'}
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.telegramDescription}>
+              Connect your Telegram account to receive sensor alerts. Start the bot in Telegram to finish linking.
+            </Text>
+            {!!telegramError && <Text style={styles.telegramError}>{telegramError}</Text>}
+            <Pressable
+              onPress={telegramConnected ? handleTelegramDisconnect : handleTelegramConnect}
+              disabled={telegramBusy}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.telegramButton,
+                pressed && styles.reportsButtonPressed,
+                telegramBusy && styles.controlButtonDisabled,
+              ]}
+            >
+              {telegramBusy
+                ? <ActivityIndicator size="small" color="#fff" />
+                : <Text style={styles.telegramButtonText}>
+                    {telegramConnected ? 'Disconnect Telegram' : telegramPending ? 'Open Telegram' : 'Connect Telegram'}
+                  </Text>}
+            </Pressable>
+          </View>
 
           <Text style={styles.section}>Manual controls</Text>
           {!!relayError && <Text style={styles.relayError}>{relayError}</Text>}
@@ -288,6 +402,38 @@ const styles = StyleSheet.create({
   reportsCopy: { flex: 1 },
   reportsTitle: { fontSize: 15, fontWeight: '700', color: colors.ink, marginBottom: 3 },
   reportsSubtitle: { fontSize: 12, color: colors.muted },
+  telegramCard: {
+    marginTop: 16,
+    padding: 16,
+    borderRadius: 16,
+    backgroundColor: colors.mist,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  telegramHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
+  telegramIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#E8F5E9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  telegramCopy: { flex: 1 },
+  telegramTitle: { fontSize: 15, fontWeight: '700', color: colors.ink },
+  telegramStatus: { fontSize: 12, color: colors.muted, marginTop: 3 },
+  telegramDescription: { fontSize: 13, lineHeight: 19, color: colors.muted, marginBottom: 12 },
+  telegramError: { color: colors.error, marginBottom: 10, fontSize: 13 },
+  telegramButton: {
+    minHeight: 44,
+    borderRadius: 12,
+    backgroundColor: colors.leaf,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  telegramButtonText: { color: '#fff', fontSize: 14, fontWeight: '700' },
   greeting: { fontSize: 22, color: colors.muted, fontWeight: '500' },
   name: {
     fontSize: 44,

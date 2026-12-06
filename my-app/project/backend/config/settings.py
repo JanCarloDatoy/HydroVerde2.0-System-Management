@@ -189,3 +189,12 @@ WATER_TEMPERATURE_DEVICE_IDS = tuple(
 )
 TELEGRAM_BOT_TOKEN = os.environ.get('TELEGRAM_BOT_TOKEN', '')
 TELEGRAM_CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID', '')
+TELEGRAM_BOT_USERNAME = os.environ.get('TELEGRAM_BOT_USERNAME', '').strip().lstrip('@')
+TELEGRAM_WEBHOOK_SECRET = os.environ.get('TELEGRAM_WEBHOOK_SECRET', '')
+RENDER_EXTERNAL_HOSTNAME = os.environ.get('RENDER_EXTERNAL_HOSTNAME', '')
+TELEGRAM_WEBHOOK_URL = os.environ.get(
+    'TELEGRAM_WEBHOOK_URL',
+    f"https://{RENDER_EXTERNAL_HOSTNAME}/api/auth/telegram/webhook/"
+    if RENDER_EXTERNAL_HOSTNAME
+    else '',
+)

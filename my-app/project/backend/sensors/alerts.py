@@ -1,13 +1,11 @@
-import json
 import logging
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
+from django.contrib.auth import get_user_model
 from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
 
+from accounts.telegram import send_telegram_message
 from .models import AlertState, Reading
 
 logger = logging.getLogger(__name__)
@@ -16,38 +14,27 @@ CACHE_RELAY_4 = "hydroverde_relay_4"
 
 
 def send_telegram_alert(message):
-    token = settings.TELEGRAM_BOT_TOKEN
-    chat_id = settings.TELEGRAM_CHAT_ID
-    if not token or not chat_id:
-        logger.error(
-            "Telegram alert not sent: TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not configured."
-        )
+    if not settings.TELEGRAM_BOT_TOKEN:
+        logger.error("Telegram alert not sent: TELEGRAM_BOT_TOKEN is not configured.")
         return False
 
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
-    request = Request(
-        url,
-        data=urlencode({"chat_id": chat_id, "text": message}).encode(),
-        headers={"Content-Type": "application/x-www-form-urlencoded"},
-        method="POST",
+    recipients = set(
+        get_user_model()
+        .objects.filter(telegram_chat_id__isnull=False)
+        .exclude(telegram_chat_id="")
+        .values_list("telegram_chat_id", flat=True)
     )
-    try:
-        with urlopen(request, timeout=5) as response:
-            result = json.loads(response.read())
-    except HTTPError as error:
-        logger.error("Telegram alert delivery failed with HTTP status %s.", error.code)
-        return False
-    except (URLError, TimeoutError) as error:
-        logger.error("Telegram alert delivery failed (%s).", type(error).__name__)
-        return False
-    except (json.JSONDecodeError, UnicodeDecodeError) as error:
-        logger.error("Telegram returned an invalid response (%s).", type(error).__name__)
+    if settings.TELEGRAM_CHAT_ID.strip():
+        recipients.add(settings.TELEGRAM_CHAT_ID.strip())
+    if not recipients:
+        logger.error("Telegram alert not sent: no Telegram recipients are linked or configured.")
         return False
 
-    if not isinstance(result, dict) or result.get("ok") is not True:
-        logger.error("Telegram rejected the alert request.")
-        return False
-    return True
+    delivered = False
+    for chat_id in recipients:
+        if send_telegram_message(chat_id, message):
+            delivered = True
+    return delivered
 
 
 def _update_state(alert_type, should_be_active):

@@ -7,4 +7,8 @@ urlpatterns = [
     path("login/", views.LoginView.as_view()),
     path("me/", views.MeView.as_view()),
     path("logout/", views.LogoutView.as_view()),
+    path("telegram/status/", views.TelegramStatusView.as_view()),
+    path("telegram/link/", views.TelegramLinkView.as_view()),
+    path("telegram/unlink/", views.TelegramUnlinkView.as_view()),
+    path("telegram/webhook/", views.TelegramWebhookView.as_view()),
 ]

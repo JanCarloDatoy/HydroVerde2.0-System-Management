@@ -9,6 +9,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import User
 from config.asgi import application
+from sensors.alerts import send_telegram_alert
 from sensors.models import AlertState
 
 GOOD = {"ph": 6.2, "temperature": 24.5, "humidity": 70, "water_level": 80, "shade_net_active": True}
@@ -178,6 +179,28 @@ class SensorTests(TransactionTestCase):
         d = r.json()
         assert d["ph"] is None and d["water_level"] is None and d["shade_net_active"] is None
         assert c.post("/api/readings/ingest/", {"humidity": 61}, format="json", HTTP_X_DEVICE_KEY="dev-device-key").status_code == 400
+
+    def test_alerts_are_sent_to_all_linked_accounts_and_the_legacy_recipient(self):
+        User.objects.create_user(
+            email="first@example.com",
+            password="secure-password",
+            name="First Grower",
+            telegram_chat_id="1001",
+        )
+        User.objects.create_user(
+            email="second@example.com",
+            password="secure-password",
+            name="Second Grower",
+            telegram_chat_id="1002",
+        )
+        with override_settings(TELEGRAM_BOT_TOKEN="test-token", TELEGRAM_CHAT_ID="1001"):
+            with patch("sensors.alerts.send_telegram_message", return_value=True) as send_message:
+                self.assertTrue(send_telegram_alert("HydroVerde sensor alert"))
+
+        self.assertCountEqual(
+            [call.args[0] for call in send_message.call_args_list],
+            ["1001", "1002"],
+        )
 
     async def test_live_push(self):
         u = await sync_to_async(User.objects.create_user)(email="a@b.com", password="pw123456", name="A")

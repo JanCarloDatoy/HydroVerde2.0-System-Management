@@ -45,6 +45,8 @@ The Django API and readings database are configured in `render.yaml` at the repo
 2. Set the Render API environment variable `CORS_ALLOWED_ORIGINS` to the exact Vercel site origin (for example, `https://your-app.vercel.app`) and redeploy the API.
 3. Copy the generated `DEVICE_API_KEY` from Render into the device firmware configuration, update its API URLs to the deployed HTTPS API, and reflash the devices. Never commit the generated key.
 4. If devices write readings directly to Supabase, also configure `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in Vercel. The report page reads from both configured sources.
+5. For per-user Telegram alerts, set `TELEGRAM_BOT_USERNAME` in Render to the bot username without `@`. Keep `TELEGRAM_BOT_TOKEN` configured and set `TELEGRAM_WEBHOOK_SECRET` to a private 64-character hex value (generate one with `python -c "import secrets; print(secrets.token_hex(32))"`). After deploying the API, open its Render Shell in `my-app/project/backend` and run `python manage.py set_telegram_webhook`.
+6. Each account holder can connect Telegram from the HydroVerde home screen. They must open the bot link and press **Start**; future sensor alerts will be sent to every linked account. The existing `TELEGRAM_CHAT_ID` remains an optional fixed recipient.
 
 The Render Blueprint uses free resources for a demo. Free web services can sleep after inactivity, and free Postgres databases expire after 30 days. The hosted database starts empty; readings on the local development database are not copied automatically. Upgrade to persistent paid resources before relying on long-term reports.
 

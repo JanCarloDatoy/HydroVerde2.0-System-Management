@@ -55,6 +55,9 @@ export const loginUser = (credentials) => request('/auth/login/', {
 });
 export const getMe = (token) => request('/auth/me/', { token });
 export const logoutUser = (token) => request('/auth/logout/', { method: 'POST', token });
+export const getTelegramStatus = (token) => request('/auth/telegram/status/', { token });
+export const createTelegramLink = (token) => request('/auth/telegram/link/', { method: 'POST', token });
+export const disconnectTelegram = (token) => request('/auth/telegram/unlink/', { method: 'POST', token });
 
 export const getLatestReading = (token) => request('/readings/latest/', { token });
 export const getReadingHistory = (token, limit = 100) => request(`/readings/?limit=${limit}`, { token });
