@@ -20,8 +20,8 @@ export default function HomeScreen() {
   const { user, loading, token, signOut } = useAuth();
   const [waterPumpOn, setWaterPumpOn] = useState(false);
   const [reservoirFanOn, setReservoirFanOn] = useState(false);
-  const [phPumpOn, setPhPumpOn] = useState(false);
-  const [relayBusy, setRelayBusy] = useState<1 | 2 | 4 | null>(null);
+  const [exhaustFanOn, setExhaustFanOn] = useState(false);
+  const [relayBusy, setRelayBusy] = useState<1 | 3 | 4 | null>(null);
   const [relayError, setRelayError] = useState('');
 
   useEffect(() => {
@@ -33,8 +33,8 @@ export default function HomeScreen() {
         .then((states) => {
           if (!active) return;
           setWaterPumpOn(Boolean(states.relay_1));
-          setReservoirFanOn(Boolean(states.relay_2));
-          setPhPumpOn(Boolean(states.relay_4));
+          setReservoirFanOn(Boolean(states.relay_3));
+          setExhaustFanOn(Boolean(states.relay_4));
         })
         .catch(() => {});
     };
@@ -57,7 +57,7 @@ export default function HomeScreen() {
     router.replace('/auth/login');
   };
  
-  const toggleRelay = async (channel: 1 | 2 | 4, currentState: boolean, setState: (value: boolean) => void) => {
+  const toggleRelay = async (channel: 1 | 3 | 4, currentState: boolean, setState: (value: boolean) => void) => {
     if (!token || relayBusy !== null) return;
     const nextState = !currentState;
     setRelayBusy(channel);
@@ -175,18 +175,18 @@ export default function HomeScreen() {
               </View>
             </View>
             <Pressable
-              onPress={() => toggleRelay(2, reservoirFanOn, setReservoirFanOn)}
-              disabled={relayBusy !== null && relayBusy !== 2}
+              onPress={() => toggleRelay(3, reservoirFanOn, setReservoirFanOn)}
+              disabled={relayBusy !== null && relayBusy !== 3}
               accessibilityRole="button"
               accessibilityLabel={reservoirFanOn ? 'Turn reservoir fan off' : 'Turn reservoir fan on'}
               style={({ pressed }) => [
                 styles.controlButton,
                 reservoirFanOn && styles.controlButtonActive,
                 pressed && styles.controlButtonPressed,
-                relayBusy === 2 && styles.controlButtonDisabled,
+                relayBusy === 3 && styles.controlButtonDisabled,
               ]}
             >
-              {relayBusy === 2
+              {relayBusy === 3
                 ? <ActivityIndicator size="small" color="#fff" />
                 : <Ionicons name="power" size={24} color="#fff" />}
             </Pressable>
@@ -194,22 +194,22 @@ export default function HomeScreen() {
 
           <View style={styles.controls}>
             <View style={styles.control}>
-              <Text style={styles.controlLabel}>pH Pump</Text>
+              <Text style={styles.controlLabel}>Exhaust Fan</Text>
               <View style={styles.statusRow}>
-                <View style={[styles.statusDot, { backgroundColor: phPumpOn ? colors.leaf : colors.muted }]} />
-                <Text style={[styles.controlStatus, { color: phPumpOn ? colors.leaf : colors.muted }]}>
-                  {phPumpOn ? 'TURNED ON' : 'TURNED OFF'}
+                <View style={[styles.statusDot, { backgroundColor: exhaustFanOn ? colors.leaf : colors.muted }]} />
+                <Text style={[styles.controlStatus, { color: exhaustFanOn ? colors.leaf : colors.muted }]}>
+                  {exhaustFanOn ? 'TURNED ON' : 'TURNED OFF'}
                 </Text>
               </View>
             </View>
             <Pressable
-              onPress={() => toggleRelay(4, phPumpOn, setPhPumpOn)}
+              onPress={() => toggleRelay(4, exhaustFanOn, setExhaustFanOn)}
               disabled={relayBusy !== null && relayBusy !== 4}
               accessibilityRole="button"
-              accessibilityLabel={phPumpOn ? 'Turn pH pump off' : 'Turn pH pump on'}
+              accessibilityLabel={exhaustFanOn ? 'Turn exhaust fan off' : 'Turn exhaust fan on'}
               style={({ pressed }) => [
                 styles.controlButton,
-                phPumpOn && styles.controlButtonActive,
+                exhaustFanOn && styles.controlButtonActive,
                 pressed && styles.controlButtonPressed,
                 relayBusy === 4 && styles.controlButtonDisabled,
               ]}
