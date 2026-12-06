@@ -119,6 +119,21 @@ export default function HomeScreen() {
             <Ionicons name="chevron-forward" size={20} color={colors.muted} />
           </Pressable>
 
+          <Pressable
+            onPress={() => router.push('/calibration')}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.reportsButton, pressed && styles.reportsButtonPressed]}
+          >
+            <View style={styles.reportsIcon}>
+              <Ionicons name="leaf-outline" size={22} color={colors.leaf} />
+            </View>
+            <View style={styles.reportsCopy}>
+              <Text style={styles.reportsTitle}>Crop calibration</Text>
+              <Text style={styles.reportsSubtitle}>View Romaine and Olmetie growing targets</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.muted} />
+          </Pressable>
+
           <Text style={styles.section}>Manual controls</Text>
           {!!relayError && <Text style={styles.relayError}>{relayError}</Text>}
           <View style={styles.controls}>
