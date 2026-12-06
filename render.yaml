@@ -6,7 +6,7 @@ services:
     region: singapore
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: python manage.py migrate --noinput && daphne -b 0.0.0.0 -p $PORT config.asgi:application
+    startCommand: python manage.py migrate --noinput && (python manage.py set_telegram_webhook || echo "Telegram webhook setup skipped or failed; continuing startup.") && daphne -b 0.0.0.0 -p $PORT config.asgi:application
     healthCheckPath: /health/
     envVars:
       - key: DATABASE_URL
