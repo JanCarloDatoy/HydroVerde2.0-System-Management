@@ -2,6 +2,7 @@
 // Set EXPO_PUBLIC_API_URL in .env, e.g. http://192.168.1.10:8000/api
 // (Android emulator: http://10.0.2.2:8000/api — physical phone: your PC's LAN IP)
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://10.0.2.2:8000/api';
+const AUTH_REQUEST_TIMEOUT_MS = 90_000;
 
 function firstError(data) {
   if (!data) return 'Something went wrong.';
@@ -11,10 +12,10 @@ function firstError(data) {
   return Array.isArray(v) ? v[0] : String(v);
 }
 
-async function request(path, { method = 'GET', body, token } = {}) {
+async function request(path, { method = 'GET', body, token, timeoutMs = 5000 } = {}) {
   let res;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     res = await fetch(`${BASE_URL}${path}`, {
       method,
@@ -25,7 +26,10 @@ async function request(path, { method = 'GET', body, token } = {}) {
       body: body ? JSON.stringify(body) : undefined,
       signal: controller.signal,
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new Error('The server took too long to respond. Please try again.');
+    }
     throw new Error('Cannot reach the server. Check your connection.');
   } finally {
     clearTimeout(timeout);
@@ -39,8 +43,16 @@ async function request(path, { method = 'GET', body, token } = {}) {
   return data;
 }
 
-export const registerUser = (details) => request('/auth/register/', { method: 'POST', body: details });
-export const loginUser = (credentials) => request('/auth/login/', { method: 'POST', body: credentials });
+export const registerUser = (details) => request('/auth/register/', {
+  method: 'POST',
+  body: details,
+  timeoutMs: AUTH_REQUEST_TIMEOUT_MS,
+});
+export const loginUser = (credentials) => request('/auth/login/', {
+  method: 'POST',
+  body: credentials,
+  timeoutMs: AUTH_REQUEST_TIMEOUT_MS,
+});
 export const getMe = (token) => request('/auth/me/', { token });
 export const logoutUser = (token) => request('/auth/logout/', { method: 'POST', token });
 
