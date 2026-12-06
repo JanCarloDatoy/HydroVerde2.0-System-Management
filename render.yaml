@@ -19,6 +19,20 @@ services:
         value: "0"
       - key: DEVICE_API_KEY
         generateValue: true
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+      - key: ALERT_LOW_WATER_THRESHOLD
+        value: "50"
+      - key: ALERT_LOW_WATER_RECOVERY
+        value: "80"
+      - key: ALERT_HIGH_WATER_TEMP_C
+        value: "36"
+      - key: ALERT_HIGH_HUMIDITY_PERCENT
+        value: "90"
+      - key: WATER_TEMPERATURE_DEVICE_IDS
+        value: water-sensor-1
 
 databases:
   - name: hydroverde-db

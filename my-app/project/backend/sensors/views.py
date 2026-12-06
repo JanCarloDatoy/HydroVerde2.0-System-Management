@@ -10,6 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .alerts import CACHE_RELAY_4, process_reading
 from .lorawan import parse_uplink
 from .models import Reading
 from .permissions import HasDeviceKey
@@ -21,12 +22,15 @@ def save_and_broadcast(data, source, device_id=""):
     if device_id:
         previous = Reading.objects.filter(device_id=device_id).first()
         if previous:
-            for field in ("ph", "temperature", "humidity", "water_level", "shade_net_active"):
+            for field in (
+                "ph", "temperature", "water_temperature", "humidity", "water_level", "shade_net_active"
+            ):
                 if incoming.get(field) is None:
                     incoming[field] = getattr(previous, field)
     s = ReadingSerializer(data=incoming)
     s.is_valid(raise_exception=True)
     reading = s.save(source=source, device_id=device_id)
+    process_reading(reading)
     out = ReadingSerializer(reading).data
     async_to_sync(get_channel_layer().group_send)(
         "sensors", {"type": "push", "data": {"type": "reading", "reading": out}}
@@ -82,7 +86,6 @@ class ReadingHistoryView(generics.ListAPIView):
 CACHE_RELAY_1 = "hydroverde_relay_1"
 CACHE_RELAY_2 = "hydroverde_relay_2"
 CACHE_RELAY_3 = "hydroverde_relay_3"
-CACHE_RELAY_4 = "hydroverde_relay_4"
 
 
 class RelayControlView(APIView):

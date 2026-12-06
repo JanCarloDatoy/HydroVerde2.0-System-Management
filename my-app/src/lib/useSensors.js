@@ -58,6 +58,6 @@ export function useSensors() {
   }, [push]));
   const supabaseLive = useSupabaseReadings(push);
 
-  // reading: { ph, temperature, humidity, water_level, shade_net_active, source, device_id, created_at } | null
+  // reading: { ph, temperature, water_temperature, humidity, water_level, shade_net_active, source, device_id, created_at } | null
   return { reading, live: socketLive || supabaseLive };
 }

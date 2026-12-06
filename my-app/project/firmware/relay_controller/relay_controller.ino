@@ -1,6 +1,8 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <DHT.h>
+#include <OneWire.h>
+#include <DallasTemperature.h>
 
 const char* WIFI_SSID = "YOUR_WIFI_NAME";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
@@ -9,7 +11,7 @@ const char* DEVICE_KEY = "YOUR_DEVICE_API_KEY";
 const char* INGEST_URL = "http://YOUR_PC_LAN_IP:8000/api/readings/ingest/";
 const char* DEVICE_ID = "hydroverde-main-esp32";
 
-// C1: water pump, C2: pH pump, C3: cooling fan, C4: reserve
+// C1: water pump, C2: unused, C3: reservoir fan, C4: exhaust fan
 const int RELAY_PINS[4] = {16, 17, 18, 19};
 const bool ACTIVE_LOW = true;
 const uint8_t RELAY_ON = ACTIVE_LOW ? LOW : HIGH;
@@ -21,10 +23,13 @@ const unsigned long RELAY_POLL_MS = 500;
 
 const int TRIG_PIN = 27;
 const int ECHO_PIN = 26;
+const int WATER_TEMP_PIN = 25;
 const float TANK_FULL_DISTANCE_CM = 10.0;
 const float TANK_EMPTY_DISTANCE_CM = 80.0;
 const unsigned long SENSOR_INTERVAL_MS = 10000;
 
+OneWire oneWire(WATER_TEMP_PIN);
+DallasTemperature waterTempSensor(&oneWire);
 DHT dht(DHT_PIN, DHT_TYPE);
 bool relayState[4] = {false, false, false, false};
 unsigned long lastRelayPoll = 0;
@@ -106,20 +111,30 @@ float distanceToWaterPercent(float distanceCm) {
 void sendSensorReadings() {
   float humidity = dht.readHumidity();
   float temperature = dht.readTemperature();
+  waterTempSensor.requestTemperatures();
+  float waterTemperature = waterTempSensor.getTempCByIndex(0);
+  if (waterTemperature == DEVICE_DISCONNECTED_C) waterTemperature = NAN;
+
   float distanceCm = readDistanceCm();
   float waterLevel = distanceToWaterPercent(distanceCm);
 
+  if (isnan(waterTemperature)) {
+    Serial.println("DS18B20 water temperature read failed.");
+  }
   if (isnan(humidity) || isnan(temperature)) {
     Serial.println("DHT11 read failed.");
   } else {
-    Serial.printf("Temp: %.1f C | Humidity: %.1f %% | Distance: %.1f cm | Water level: %.1f %%\n",
-                  temperature, humidity, distanceCm, waterLevel);
+    Serial.printf("Air temp: %.1f C | Water temp: %.1f C | Humidity: %.1f %% | Distance: %.1f cm | Water level: %.1f %%\n",
+                  temperature, waterTemperature, humidity, distanceCm, waterLevel);
   }
 
   if (WiFi.status() != WL_CONNECTED || isnan(humidity) || isnan(temperature)) return;
 
   String body = "{";
   body += "\"temperature\":" + String(temperature, 1) + ",";
+  if (!isnan(waterTemperature)) {
+    body += "\"water_temperature\":" + String(waterTemperature, 1) + ",";
+  }
   body += "\"humidity\":" + String(humidity, 1);
   if (!isnan(waterLevel)) body += ",\"water_level\":" + String(waterLevel, 1);
   body += "}";
@@ -145,11 +160,13 @@ void setup() {
   }
   WiFi.mode(WIFI_STA); connectWiFi();
   Serial.println("HydroVerde relay controller ready.");
-  Serial.println("C1=Water pump C2=pH pump C3=Cooling fan C4=Reserve");
+  Serial.println("C1=Water pump C2=Unused C3=Reservoir fan C4=Exhaust fan");
   Serial.println("Commands: 1on/1off, 2on/2off, 3on/3off, 4on/4off");
   Serial.println("Short commands: 1/2/3/4 toggle each relay; alloff");
 
   dht.begin();
+  waterTempSensor.begin();
+  Serial.printf("DS18B20 sensors found: %d\n", waterTempSensor.getDeviceCount());
   pinMode(TRIG_PIN, OUTPUT);
   pinMode(ECHO_PIN, INPUT);
   digitalWrite(TRIG_PIN, LOW);

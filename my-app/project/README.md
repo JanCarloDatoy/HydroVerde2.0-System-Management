@@ -27,9 +27,9 @@ and set EXPO_PUBLIC_API_URL in the Expo app's .env.
 The app's `SensorDashboard` updates live (with a Live / Offline / No new data badge) from either path:
 
 1. **ESP32 -> Django** (default): `POST /api/readings/ingest/` with header `X-Device-Key: <DEVICE_API_KEY>`
-   and JSON `{"ph": 6.5, "temperature": 24.1, "humidity": 60, "water_level": 80, "shade_net_active": false}`.
+   and JSON `{"ph": 6.5, "temperature": 24.1, "water_temperature": 23.8, "humidity": 60, "water_level": 80, "shade_net_active": false}`.
    Django saves it and pushes it to every signed-in app over the WebSocket (`/ws/`).
-   Only `temperature` and `humidity` are required; `ph`, `water_level` and `shade_net_active` are optional
+   Only `temperature` and `humidity` are required for DHT-only devices; `water_temperature`, `ph`, `water_level` and `shade_net_active` are optional
    (shown as "--"), so a DHT22-only board works. Sketch: `project/firmware/esp32_dht22/esp32_dht22.ino`.
    After pulling this change run `python manage.py migrate` (and `python manage.py migrate --database supabase`
    if you use Supabase).
@@ -45,3 +45,18 @@ The app's `SensorDashboard` updates live (with a Live / Offline / No new data ba
    If the ESP32 inserts with the publishable key it also needs an insert policy, which lets anyone with
    that key insert rows; prefer path 1 if that matters. Rows written straight to Supabase are not copied
    back to local SQLite by `sync_supabase`.
+
+## Telegram alerts and exhaust fan
+Configure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in the backend environment to receive alerts.
+The backend sends one Telegram message when water level reaches 50% or less, water temperature
+reaches 36°C, or humidity reaches 90% RH. The low-water alert clears at 80%; other alerts clear
+below their trigger and can notify again on the next threshold crossing.
+
+The backend automatically controls relay channel 4 (C4/D4) as the dedicated exhaust fan when
+water temperature reaches 36°C or humidity reaches 90% RH. Channel 3 remains independent for
+the reservoir/cooling fan. The single-ESP32 controller sketch at `project/firmware/relay_controller/relay_controller.ino`
+reads a DS18B20 water probe on GPIO 25 and sends its value as `water_temperature`, separately
+from DHT air `temperature`. Use a 4.7 kΩ pull-up from the
+DS18B20 data line to 3.3 V. The legacy `water-sensor-1` device ID is still supported. Thresholds can be overridden with
+`ALERT_LOW_WATER_THRESHOLD`, `ALERT_LOW_WATER_RECOVERY`, `ALERT_HIGH_WATER_TEMP_C`, and
+`ALERT_HIGH_HUMIDITY_PERCENT`. Run `python manage.py migrate` after updating the backend.

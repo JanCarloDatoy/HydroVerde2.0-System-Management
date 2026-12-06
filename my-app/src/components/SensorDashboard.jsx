@@ -72,6 +72,7 @@ export default function SensorDashboard() {
       <View style={styles.grid}>
         <Card icon="flask-outline" label="pH" value={fmt(r.ph, 2)} />
         <Card icon="thermometer-outline" label="Temperature" value={fmt(r.temperature, 1)} unit="°C" />
+        <Card icon="thermometer-outline" label="Water temperature" value={fmt(r.water_temperature, 1)} unit="°C" />
         <Card icon="water-outline" label="Humidity" value={fmt(r.humidity)} unit="%" />
         <Card icon="beaker-outline" label="Water level" value={fmt(r.water_level)} unit="%" />
       </View>
