@@ -26,9 +26,9 @@ type SensorReading = {
   id: number | string;
   ph: number | null;
   temperature: number | null;
+  water_temperature: number | null;
   humidity: number | null;
   water_level: number | null;
-  shade_net_active: boolean | null;
   source: string;
   device_id: string;
   created_at: string;
@@ -115,9 +115,9 @@ export default function Reports() {
             reading.created_at,
             reading.ph ?? '',
             reading.temperature ?? '',
+            reading.water_temperature ?? '',
             reading.humidity ?? '',
             reading.water_level ?? '',
-            reading.shade_net_active ?? '',
           ].join('|');
           uniqueReadings.set(key, reading);
         });
@@ -174,19 +174,19 @@ export default function Reports() {
         `Time: ${new Date(latestReading.created_at).toLocaleString()}`,
         `pH: ${formatReading(latestReading.ph, 2)}`,
         `Temperature: ${formatReading(latestReading.temperature, 1, ' C')}`,
+        `Water temperature: ${formatReading(latestReading.water_temperature, 1, ' C')}`,
         `Humidity: ${formatReading(latestReading.humidity, 0, '%')}`,
         `Water level: ${formatReading(latestReading.water_level, 0, '%')}`,
-        `Shade net motor: ${latestReading.shade_net_active == null ? '--' : latestReading.shade_net_active ? 'Active' : 'Inactive'}`,
         ''
       );
     }
 
     if (includeCharts && filteredReadings.length > 0) {
       lines.push('RECENT DEVICE READINGS');
-      lines.push('Timestamp | Device | pH | Temperature (C) | Humidity (%) | Water level (%)');
+      lines.push('Timestamp | Device | pH | Temperature (C) | Water temperature (C) | Humidity (%) | Water level (%)');
       filteredReadings.forEach((reading) => {
         lines.push(
-          `${new Date(reading.created_at).toLocaleString()} | ${reading.device_id || 'Unknown'} | ${formatReading(reading.ph, 2)} | ${formatReading(reading.temperature, 1)} | ${formatReading(reading.humidity)} | ${formatReading(reading.water_level)}`
+          `${new Date(reading.created_at).toLocaleString()} | ${reading.device_id || 'Unknown'} | ${formatReading(reading.ph, 2)} | ${formatReading(reading.temperature, 1)} | ${formatReading(reading.water_temperature, 1)} | ${formatReading(reading.humidity)} | ${formatReading(reading.water_level)}`
         );
       });
       lines.push('');
@@ -219,16 +219,16 @@ export default function Reports() {
   if (!user) return <Redirect href="/auth/login" />;
 
   const csvText = [
-    'timestamp,device_id,source,ph,temperature_c,humidity_percent,water_level_percent,shade_net_active',
+    'timestamp,device_id,source,ph,temperature_c,water_temperature_c,humidity_percent,water_level_percent',
     ...filteredReadings.map((reading) => [
       reading.created_at,
       reading.device_id,
       reading.source,
       reading.ph ?? '',
       reading.temperature ?? '',
+      reading.water_temperature ?? '',
       reading.humidity ?? '',
       reading.water_level ?? '',
-      reading.shade_net_active ?? '',
     ].map((value) => `"${String(value).replaceAll('"', '""')}"`).join(',')),
   ].join('\n');
 

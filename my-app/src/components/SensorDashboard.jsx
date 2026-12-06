@@ -76,13 +76,6 @@ export default function SensorDashboard() {
         <Card icon="water-outline" label="Humidity" value={fmt(r.humidity)} unit="%" />
         <Card icon="beaker-outline" label="Water level" value={fmt(r.water_level)} unit="%" />
       </View>
-      <View style={[styles.card, styles.wide]}>
-        <Ionicons name="umbrella-outline" size={22} color={r.shade_net_active ? colors.leaf : colors.muted} />
-        <Text style={styles.label}>Shade net motor</Text>
-        <Text style={[styles.value, { color: r.shade_net_active ? colors.leaf : colors.muted }]}>
-          {r.shade_net_active == null ? '--' : r.shade_net_active ? 'Active' : 'Inactive'}
-        </Text>
-      </View>
       <Text style={[styles.stamp, stale && { color: colors.error }]}>
         Updated {ago(age)} · {new Date(r.created_at).toLocaleTimeString()}
       </Text>
@@ -115,7 +108,6 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 4,
   },
-  wide: { width: '100%', marginTop: 12 },
   label: { fontSize: 13, color: colors.muted, fontWeight: '600' },
   value: { fontSize: 28, fontWeight: '800', color: colors.ink },
   unit: { fontSize: 16, fontWeight: '600', color: colors.muted },

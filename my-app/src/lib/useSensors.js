@@ -47,6 +47,7 @@ function useSupabaseReadings(onReading) {
 export function useSensors() {
   const { token } = useAuth();
   const [reading, setReading] = useState(null);
+  const [restLive, setRestLive] = useState(false);
   const push = useCallback((r) => setReading((cur) => newest(cur, r)), []);
 
   useEffect(() => {
@@ -58,6 +59,34 @@ export function useSensors() {
   }, [push]));
   const supabaseLive = useSupabaseReadings(push);
 
-  // reading: { ph, temperature, water_temperature, humidity, water_level, shade_net_active, source, device_id, created_at } | null
-  return { reading, live: socketLive || supabaseLive };
+  useEffect(() => {
+    if (!token || socketLive || supabaseLive) return undefined;
+
+    let active = true;
+    let requestInFlight = false;
+    const interval = setInterval(() => {
+      if (requestInFlight) return;
+      requestInFlight = true;
+      getLatestReading(token)
+        .then((latest) => {
+          if (!active) return;
+          setRestLive(true);
+          if (latest) push(latest);
+        })
+        .catch(() => {
+          if (active) setRestLive(false);
+        })
+        .finally(() => {
+          requestInFlight = false;
+        });
+    }, 5000);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [token, push, socketLive, supabaseLive]);
+
+  // reading: { ph, temperature, water_temperature, humidity, water_level, source, device_id, created_at } | null
+  return { reading, live: socketLive || supabaseLive || (Boolean(token) && restLive) };
 }
