@@ -41,6 +41,10 @@ services:
         value: "36"
       - key: ALERT_HIGH_HUMIDITY_PERCENT
         value: "90"
+      - key: RESERVOIR_FAN_WATER_TEMP_C
+        value: "28"
+      - key: EXHAUST_FAN_AIR_TEMP_C
+        value: "30"
       - key: WATER_TEMPERATURE_DEVICE_IDS
         value: water-sensor-1
 

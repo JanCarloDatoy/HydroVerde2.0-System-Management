@@ -27,12 +27,18 @@ export default function HomeScreen() {
   const [waterPumpOn, setWaterPumpOn] = useState(false);
   const [reservoirFanOn, setReservoirFanOn] = useState(false);
   const [exhaustFanOn, setExhaustFanOn] = useState(false);
-  const [relayBusy, setRelayBusy] = useState<1 | 3 | 4 | null>(null);
+  const [relayBusy, setRelayBusy] = useState<1 | 2 | 4 | null>(null);
   const [relayError, setRelayError] = useState('');
   const [telegramConnected, setTelegramConnected] = useState(false);
   const [telegramPending, setTelegramPending] = useState(false);
   const [telegramBusy, setTelegramBusy] = useState(false);
   const [telegramError, setTelegramError] = useState('');
+  const [currentTime, setCurrentTime] = useState(() => new Date());
+
+  useEffect(() => {
+    const interval = setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => clearInterval(interval);
+  }, []);
 
   const refreshTelegramStatus = useCallback(async () => {
     if (!token) return;
@@ -54,7 +60,7 @@ export default function HomeScreen() {
         .then((states) => {
           if (!active) return;
           setWaterPumpOn(Boolean(states.relay_1));
-          setReservoirFanOn(Boolean(states.relay_3));
+          setReservoirFanOn(Boolean(states.relay_2));
           setExhaustFanOn(Boolean(states.relay_4));
         })
         .catch(() => {});
@@ -137,7 +143,7 @@ export default function HomeScreen() {
     }
   };
  
-  const toggleRelay = async (channel: 1 | 3 | 4, currentState: boolean, setState: (value: boolean) => void) => {
+  const toggleRelay = async (channel: 1 | 2 | 4, currentState: boolean, setState: (value: boolean) => void) => {
     if (!token || relayBusy !== null) return;
     const nextState = !currentState;
     setRelayBusy(channel);
@@ -180,6 +186,17 @@ export default function HomeScreen() {
         >
           <Text style={styles.greeting}>{getGreeting()},</Text>
           <Text style={styles.name}>{firstName}</Text>
+          <View style={styles.clockCard} accessibilityLabel="Current local time">
+            <Ionicons name="time-outline" size={22} color={colors.leaf} />
+            <View>
+              <Text style={styles.clockTime}>
+                {currentTime.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}
+              </Text>
+              <Text style={styles.clockDate}>
+                {currentTime.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}
+              </Text>
+            </View>
+          </View>
  
           <Text style={styles.section}>Greenhouse status</Text>
           <SensorDashboard />
@@ -289,18 +306,18 @@ export default function HomeScreen() {
               </View>
             </View>
             <Pressable
-              onPress={() => toggleRelay(3, reservoirFanOn, setReservoirFanOn)}
-              disabled={relayBusy !== null && relayBusy !== 3}
+              onPress={() => toggleRelay(2, reservoirFanOn, setReservoirFanOn)}
+              disabled={relayBusy !== null && relayBusy !== 2}
               accessibilityRole="button"
               accessibilityLabel={reservoirFanOn ? 'Turn reservoir fan off' : 'Turn reservoir fan on'}
               style={({ pressed }) => [
                 styles.controlButton,
                 reservoirFanOn && styles.controlButtonActive,
                 pressed && styles.controlButtonPressed,
-                relayBusy === 3 && styles.controlButtonDisabled,
+                relayBusy === 2 && styles.controlButtonDisabled,
               ]}
             >
-              {relayBusy === 3
+              {relayBusy === 2
                 ? <ActivityIndicator size="small" color="#fff" />
                 : <Ionicons name="power" size={24} color="#fff" />}
             </Pressable>
@@ -442,6 +459,19 @@ const styles = StyleSheet.create({
     letterSpacing: -1,
     marginTop: 2,
   },
+  clockCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.mist,
+    borderRadius: 14,
+    padding: 14,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  clockTime: { fontSize: 20, fontWeight: '700', color: colors.ink },
+  clockDate: { fontSize: 12, color: colors.muted, marginTop: 2 },
   controls: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -41,3 +41,8 @@ example
 # generated native folders
 /ios
 /android
+
+# Local ESP32 credentials
+/my-app/project/firmware/esp32_dht22/secrets.h
+/my-app/project/firmware/relay_controller/secrets.h
+/my-app/project/firmware/PHPump_WtrPump_RsrvrFan/secrets.h

@@ -52,11 +52,16 @@ The backend sends one Telegram message when water level reaches 50% or less, wat
 reaches 36°C, or humidity reaches 90% RH. The low-water alert clears at 80%; other alerts clear
 below their trigger and can notify again on the next threshold crossing.
 
-The backend automatically controls relay channel 4 (C4/D4) as the dedicated exhaust fan when
-water temperature reaches 36°C or humidity reaches 90% RH. Channel 3 remains independent for
-the reservoir/cooling fan. The single-ESP32 controller sketch at `project/firmware/relay_controller/relay_controller.ino`
+The backend automatically controls relay channel 2 (C2/D2) as the reservoir fan when water
+temperature reaches 28°C. Relay channel 4 (C4) is the exhaust fan; it turns on when air
+temperature reaches 30°C or humidity reaches 90% RH. Water-temperature alerts still trigger at
+36°C. The single-ESP32 controller sketch at
+`firmware/PHPump_WtrPump_RsrvrFan/PHPump_WtrPump_RsrvrFan.ino`
 reads a DS18B20 water probe on GPIO 25 and sends its value as `water_temperature`, separately
 from DHT air `temperature`. Use a 4.7 kΩ pull-up from the
 DS18B20 data line to 3.3 V. The legacy `water-sensor-1` device ID is still supported. Thresholds can be overridden with
-`ALERT_LOW_WATER_THRESHOLD`, `ALERT_LOW_WATER_RECOVERY`, `ALERT_HIGH_WATER_TEMP_C`, and
-`ALERT_HIGH_HUMIDITY_PERCENT`. Run `python manage.py migrate` after updating the backend.
+`ALERT_LOW_WATER_THRESHOLD`, `ALERT_LOW_WATER_RECOVERY`, `ALERT_HIGH_WATER_TEMP_C`,
+`ALERT_HIGH_HUMIDITY_PERCENT`, `RESERVOIR_FAN_WATER_TEMP_C`, and
+`EXHAUST_FAN_AIR_TEMP_C`. Run `python manage.py migrate` after updating the backend.
+Before compiling, copy the sketch's `secrets.example.h` to `secrets.h` and fill in the
+local Wi-Fi credentials and device API key. Keep `secrets.h` out of version control.

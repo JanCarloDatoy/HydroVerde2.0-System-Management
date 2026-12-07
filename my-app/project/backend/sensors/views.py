@@ -10,7 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .alerts import CACHE_RELAY_4, process_reading
+from .alerts import CACHE_RELAY_2, CACHE_RELAY_4, process_reading
 from .lorawan import parse_uplink
 from .models import Reading
 from .permissions import HasDeviceKey
@@ -84,7 +84,6 @@ class ReadingHistoryView(generics.ListAPIView):
 
 
 CACHE_RELAY_1 = "hydroverde_relay_1"
-CACHE_RELAY_2 = "hydroverde_relay_2"
 CACHE_RELAY_3 = "hydroverde_relay_3"
 
 

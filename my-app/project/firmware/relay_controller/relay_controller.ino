@@ -1,22 +1,23 @@
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <DHT.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
+#include <time.h>
+#include "secrets.h"
 
-const char* WIFI_SSID = "YOUR_WIFI_NAME";
-const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
-const char* RELAY_URL = "http://YOUR_PC_LAN_IP:8000/api/readings/relay/";
-const char* DEVICE_KEY = "YOUR_DEVICE_API_KEY";
-const char* INGEST_URL = "http://YOUR_PC_LAN_IP:8000/api/readings/ingest/";
+const char* RELAY_URL = "https://hydroverde-api.onrender.com/api/readings/relay/";
+const char* INGEST_URL = "https://hydroverde-api.onrender.com/api/readings/ingest/";
 const char* DEVICE_ID = "hydroverde-main-esp32";
 
-// C1: water pump, C2: unused, C3: reservoir fan, C4: exhaust fan
+// C1: water pump, C2: reservoir fan, C3: unused, C4: exhaust fan
 const int RELAY_PINS[4] = {16, 17, 18, 19};
 const bool ACTIVE_LOW = true;
 const uint8_t RELAY_ON = ACTIVE_LOW ? LOW : HIGH;
 const uint8_t RELAY_OFF = ACTIVE_LOW ? HIGH : LOW;
-const unsigned long RELAY_POLL_MS = 500;
+const unsigned long RELAY_POLL_MS = 2000;
+const unsigned long WIFI_RETRY_MS = 10000;
 
 #define DHT_PIN 13
 #define DHT_TYPE DHT11
@@ -30,11 +31,14 @@ const unsigned long SENSOR_INTERVAL_MS = 10000;
 
 OneWire oneWire(WATER_TEMP_PIN);
 DallasTemperature waterTempSensor(&oneWire);
-DHT dht(DHT_PIN, DHT_TYPE);
 bool relayState[4] = {false, false, false, false};
 unsigned long lastRelayPoll = 0;
 unsigned long manualCommandUntil = 0;
+DHT dht(DHT_PIN, DHT_TYPE);
 unsigned long lastSensorSend = 0;
+unsigned long lastWiFiAttempt = 0;
+bool wifiStatusReported = false;
+bool clockSynchronized = false;
 
 void setChannel(int index, bool turnOn) {
   if (index < 0 || index > 3) return;
@@ -44,34 +48,117 @@ void setChannel(int index, bool turnOn) {
 }
 
 void connectWiFi() {
-  if (WiFi.status() == WL_CONNECTED) return;
-  if (WiFi.status() == WL_IDLE_STATUS) return;
-  WiFi.mode(WIFI_STA);
+  if (WiFi.status() == WL_CONNECTED) {
+    if (!wifiStatusReported) {
+      wifiStatusReported = true;
+      Serial.printf("ESP32 WiFi connected, IP: %s\n", WiFi.localIP().toString().c_str());
+    }
+    return;
+  }
+
+  wifiStatusReported = false;
+  if (millis() - lastWiFiAttempt < WIFI_RETRY_MS) return;
+  lastWiFiAttempt = millis();
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  Serial.println("Attempting WiFi connection.");
+}
+
+bool synchronizeClock() {
+  const time_t minimumValidTime = 1700000000;
+  if (clockSynchronized || time(nullptr) >= minimumValidTime) {
+    clockSynchronized = true;
+    return true;
+  }
+
+  configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
+  for (int attempt = 0; attempt < 20; attempt++) {
+    const time_t currentTime = time(nullptr);
+    if (currentTime >= minimumValidTime) {
+      clockSynchronized = true;
+      Serial.printf("System time synchronized (UTC epoch): %lld\n", (long long)currentTime);
+      return true;
+    }
+    delay(500);
+  }
+
+  Serial.println("Unable to set system time; HTTPS certificate validation cannot continue.");
+  return false;
+}
+
+bool beginSecureRequest(HTTPClient& http, WiFiClientSecure& client, const char* url) {
+  if (WiFi.status() != WL_CONNECTED || !synchronizeClock()) return false;
+
+  client.useBuiltinCACertBundle();
+  http.setConnectTimeout(30000);
+  http.setTimeout(30000);
+  if (!http.begin(client, url)) {
+    Serial.println("Unable to start HTTPS request.");
+    return false;
+  }
+  return true;
+}
+
+void printRequestError(WiFiClientSecure& client, int code) {
+  if (code >= 0) return;
+
+  Serial.println(HTTPClient::errorToString(code));
+  char tlsError[128];
+  int tlsErrorCode = client.lastError(tlsError, sizeof(tlsError));
+  Serial.printf("TLS/socket error %d: %s\n", tlsErrorCode, tlsError);
+}
+
+bool parseRelayState(const String& response, int index, bool& state) {
+  const String field = "\"relay_" + String(index + 1) + "\"";
+  const int fieldPosition = response.indexOf(field);
+  if (fieldPosition < 0) return false;
+
+  int valuePosition = response.indexOf(':', fieldPosition + field.length());
+  if (valuePosition < 0) return false;
+  valuePosition++;
+
+  while (valuePosition < response.length() &&
+         (response[valuePosition] == ' ' || response[valuePosition] == '\t' ||
+          response[valuePosition] == '\r' || response[valuePosition] == '\n')) {
+    valuePosition++;
+  }
+
+  const String value = response.substring(valuePosition, valuePosition + 5);
+  if (value.startsWith("true")) {
+    state = true;
+    return true;
+  }
+  if (value.startsWith("false")) {
+    state = false;
+    return true;
+  }
+  return false;
 }
 
 void pollRelayState() {
   HTTPClient http;
-  http.setTimeout(2000); // Set HTTP timeout to 2 seconds
-  http.begin(RELAY_URL);
-  http.setTimeout(1500);
+  WiFiClientSecure client;
+  if (!beginSecureRequest(http, client, RELAY_URL)) return;
   http.addHeader("X-Device-Key", DEVICE_KEY);
   int code = http.GET();
   if (code == 200) {
     String response = http.getString();
     for (int i = 0; i < 4; i++) {
-      String field = "\"relay_" + String(i + 1) + "\":true";
-      bool shouldBeOn = response.indexOf(field) >= 0;
-      if (shouldBeOn != relayState[i]) setChannel(i, shouldBeOn);
+      bool shouldBeOn = false;
+      if (parseRelayState(response, i, shouldBeOn) && shouldBeOn != relayState[i]) {
+        setChannel(i, shouldBeOn);
+      }
     }
+  } else {
+    Serial.printf("GET relay state -> %d\n", code);
+    printRequestError(client, code);
   }
   http.end();
 }
 
 void updateRelayServer(int index, bool turnOn) {
   HTTPClient http;
-  http.begin(RELAY_URL);
-  http.setTimeout(1500);
+  WiFiClientSecure client;
+  if (!beginSecureRequest(http, client, RELAY_URL)) return;
   http.addHeader("Content-Type", "application/json");
   http.addHeader("X-Device-Key", DEVICE_KEY);
 
@@ -80,6 +167,8 @@ void updateRelayServer(int index, bool turnOn) {
 
   int code = http.POST(body);
   Serial.printf("Server relay_%d -> %d\n", index + 1, code);
+  printRequestError(client, code);
+  if (code >= 0 && code != 200) Serial.println(http.getString());
   http.end();
 }
 
@@ -95,8 +184,10 @@ float readDistanceCm() {
   digitalWrite(TRIG_PIN, HIGH);
   delayMicroseconds(10);
   digitalWrite(TRIG_PIN, LOW);
+
   long duration = pulseIn(ECHO_PIN, HIGH, 30000);
-  return duration == 0 ? -1.0 : (duration * 0.0343) / 2.0;
+  if (duration == 0) return -1.0;
+  return (duration * 0.0343) / 2.0;
 }
 
 float distanceToWaterPercent(float distanceCm) {
@@ -106,6 +197,13 @@ float distanceToWaterPercent(float distanceCm) {
   if (percent < 0) percent = 0;
   if (percent > 100) percent = 100;
   return percent;
+}
+
+void appendJsonNumber(String& body, const char* field, float value, unsigned int decimals, bool& first) {
+  if (isnan(value)) return;
+  if (!first) body += ",";
+  body += "\"" + String(field) + "\":" + String(value, decimals);
+  first = false;
 }
 
 void sendSensorReadings() {
@@ -119,36 +217,40 @@ void sendSensorReadings() {
   float waterLevel = distanceToWaterPercent(distanceCm);
 
   if (isnan(waterTemperature)) {
-    Serial.println("DS18B20 water temperature read failed.");
+    Serial.println("Water temp: FAILED");
+  } else {
+    Serial.printf("Water temp: %.1f C\n", waterTemperature);
   }
+
   if (isnan(humidity) || isnan(temperature)) {
     Serial.println("DHT11 read failed.");
   } else {
-    Serial.printf("Air temp: %.1f C | Water temp: %.1f C | Humidity: %.1f %% | Distance: %.1f cm | Water level: %.1f %%\n",
-                  temperature, waterTemperature, humidity, distanceCm, waterLevel);
+    Serial.printf("Air temp: %.1f C | Humidity: %.1f %% | Distance: %.1f cm | Water level: %.1f %%\n",
+                  temperature, humidity, distanceCm, waterLevel);
   }
 
-  if (WiFi.status() != WL_CONNECTED || isnan(humidity) || isnan(temperature)) return;
+  if (WiFi.status() != WL_CONNECTED) return;
+  if (isnan(waterLevel) && isnan(humidity) && isnan(temperature) && isnan(waterTemperature)) return;
 
   String body = "{";
-  body += "\"temperature\":" + String(temperature, 1) + ",";
-  if (!isnan(waterTemperature)) {
-    body += "\"water_temperature\":" + String(waterTemperature, 1) + ",";
-  }
-  body += "\"humidity\":" + String(humidity, 1);
-  if (!isnan(waterLevel)) body += ",\"water_level\":" + String(waterLevel, 1);
+  bool first = true;
+  appendJsonNumber(body, "temperature", temperature, 1, first);
+  appendJsonNumber(body, "water_temperature", waterTemperature, 1, first);
+  appendJsonNumber(body, "humidity", humidity, 1, first);
+  appendJsonNumber(body, "water_level", waterLevel, 1, first);
   body += "}";
 
   HTTPClient http;
-  http.begin(INGEST_URL);
-  http.setTimeout(1500);
+  WiFiClientSecure client;
+  if (!beginSecureRequest(http, client, INGEST_URL)) return;
   http.addHeader("Content-Type", "application/json");
   http.addHeader("X-Device-Key", DEVICE_KEY);
   http.addHeader("X-Device-ID", DEVICE_ID);
 
   int code = http.POST(body);
-  Serial.printf("POST %s -> %d\n", body.c_str(), code);
-  if (code != 201) Serial.println(http.getString());
+  Serial.printf("POST reading -> %d\n", code);
+  printRequestError(client, code);
+  if (code >= 0 && code != 201) Serial.println(http.getString());
   http.end();
 }
 
@@ -158,9 +260,12 @@ void setup() {
     pinMode(RELAY_PINS[i], OUTPUT);
     digitalWrite(RELAY_PINS[i], RELAY_OFF);
   }
-  WiFi.mode(WIFI_STA); connectWiFi();
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  lastWiFiAttempt = millis();
   Serial.println("HydroVerde relay controller ready.");
-  Serial.println("C1=Water pump C2=Unused C3=Reservoir fan C4=Exhaust fan");
+  Serial.println("C1=Water pump C2=Reservoir fan C3=unused C4=Exhaust fan");
   Serial.println("Commands: 1on/1off, 2on/2off, 3on/3off, 4on/4off");
   Serial.println("Short commands: 1/2/3/4 toggle each relay; alloff");
 
@@ -177,16 +282,15 @@ void loop() {
   connectWiFi();
   if (WiFi.status() == WL_CONNECTED && now - lastRelayPoll >= RELAY_POLL_MS) {
     lastRelayPoll = now;
-    if (millis() >= manualCommandUntil) pollRelayState();
+    if ((int32_t)(millis() - manualCommandUntil) >= 0) pollRelayState();
   }
-  if (WiFi.status() == WL_CONNECTED && now - lastSensorSend >= SENSOR_INTERVAL_MS) {
-    lastSensorSend = now;
-    sendSensorReadings();
-  }
+
   if (Serial.available() > 0) {
     String cmd = Serial.readStringUntil('\n');
     cmd.trim();
     cmd.toLowerCase();
+
+    manualCommandUntil = millis() + 2000;
 
     if (cmd == "alloff" || cmd == "o") {
       for (int i = 0; i < 4; i++) setChannelAndSync(i, false);
@@ -195,10 +299,23 @@ void loop() {
     } else {
       for (int i = 0; i < 4; i++) {
         String channel = String(i + 1);
-        if (cmd == channel + "on") setChannelAndSync(i, true);
-        else if (cmd == channel + "off") setChannelAndSync(i, false);
-        else if (cmd == channel) setChannelAndSync(i, !relayState[i]);
+        if (cmd == channel + "on") {
+          setChannelAndSync(i, true);
+        } else if (cmd == channel + "off") {
+          setChannelAndSync(i, false);
+        } else if (cmd == channel) {
+          setChannelAndSync(i, !relayState[i]);
+        }
       }
     }
+  }
+
+  if (now < manualCommandUntil) {
+    delay(100);
+  }
+
+  if (WiFi.status() == WL_CONNECTED && now - lastSensorSend >= SENSOR_INTERVAL_MS) {
+    lastSensorSend = now;
+    sendSensorReadings();
   }
 }

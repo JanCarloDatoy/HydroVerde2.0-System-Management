@@ -184,6 +184,8 @@ ALERT_LOW_WATER_THRESHOLD = float(os.environ.get('ALERT_LOW_WATER_THRESHOLD', '5
 ALERT_LOW_WATER_RECOVERY = float(os.environ.get('ALERT_LOW_WATER_RECOVERY', '80'))
 ALERT_HIGH_WATER_TEMP_C = float(os.environ.get('ALERT_HIGH_WATER_TEMP_C', '36'))
 ALERT_HIGH_HUMIDITY_PERCENT = float(os.environ.get('ALERT_HIGH_HUMIDITY_PERCENT', '90'))
+RESERVOIR_FAN_WATER_TEMP_C = float(os.environ.get('RESERVOIR_FAN_WATER_TEMP_C', '28'))
+EXHAUST_FAN_AIR_TEMP_C = float(os.environ.get('EXHAUST_FAN_AIR_TEMP_C', '30'))
 WATER_TEMPERATURE_DEVICE_IDS = tuple(
     device_id.strip()
     for device_id in os.environ.get('WATER_TEMPERATURE_DEVICE_IDS', 'water-sensor-1').split(',')

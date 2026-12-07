@@ -25,7 +25,7 @@ export default function Controls() {
         .then((states) => setActuatorStates((previous) => ({
           ...previous,
           water_pump: Boolean(states.relay_1),
-          fan: Boolean(states.relay_3),
+          fan: Boolean(states.relay_2),
           exhaust_fan: Boolean(states.relay_4),
         })))
         .catch(() => {});
@@ -46,7 +46,7 @@ export default function Controls() {
 
     try {
       if (actuator === 'water_pump') await setRelayStates(token, { relay_1: newState });
-      if (actuator === 'fan') await setRelayStates(token, { relay_3: newState });
+      if (actuator === 'fan') await setRelayStates(token, { relay_2: newState });
       if (actuator === 'exhaust_fan') await setRelayStates(token, { relay_4: newState });
       else controlActuator(actuator, newState);
     } catch {

@@ -10,6 +10,7 @@ from .models import AlertState, Reading
 
 logger = logging.getLogger(__name__)
 
+CACHE_RELAY_2 = "hydroverde_relay_2"
 CACHE_RELAY_4 = "hydroverde_relay_4"
 
 
@@ -47,7 +48,7 @@ def _update_state(alert_type, should_be_active):
     return should_be_active
 
 
-def _update_exhaust_fan():
+def _update_automatic_fans():
     water_temperature = Reading.objects.filter(
         water_temperature__isnull=False,
     ).first()
@@ -56,18 +57,28 @@ def _update_exhaust_fan():
             device_id__in=settings.WATER_TEMPERATURE_DEVICE_IDS,
             temperature__isnull=False,
         ).first()
-    humidity = Reading.objects.filter(humidity__isnull=False).first()
-    if water_temperature is None and humidity is None:
-        return
-
-    water_temp_value = None
     if water_temperature is not None:
         water_temp_value = water_temperature.water_temperature
         if water_temp_value is None:
             water_temp_value = water_temperature.temperature
+        cache.set(
+            CACHE_RELAY_2,
+            water_temp_value >= settings.RESERVOIR_FAN_WATER_TEMP_C,
+            timeout=None,
+        )
+
+    air_temperature = (
+        Reading.objects.filter(temperature__isnull=False)
+        .exclude(device_id__in=settings.WATER_TEMPERATURE_DEVICE_IDS)
+        .first()
+    )
+    humidity = Reading.objects.filter(humidity__isnull=False).first()
+    if air_temperature is None and humidity is None:
+        return
+
     fan_should_be_on = (
-        water_temp_value is not None
-        and water_temp_value >= settings.ALERT_HIGH_WATER_TEMP_C
+        air_temperature is not None
+        and air_temperature.temperature >= settings.EXHAUST_FAN_AIR_TEMP_C
     ) or (
         humidity is not None
         and humidity.humidity >= settings.ALERT_HIGH_HUMIDITY_PERCENT
@@ -120,4 +131,4 @@ def process_reading(reading):
 
     if alerts:
         send_telegram_alert("HydroVerde sensor alert:\n" + "\n".join(alerts))
-    _update_exhaust_fan()
+    _update_automatic_fans()
