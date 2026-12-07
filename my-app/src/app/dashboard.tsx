@@ -105,7 +105,6 @@ export default function Dashboard() {
           <Text style={styles.sectionTitle}>System Overview</Text>
           <View style={styles.statsGrid}>
             <StatCard icon="water" label="Water Level" value={Math.round(sensorData.water_level)} unit="%" color="#2196F3" />
-            <StatCard icon="flask" label="pH Level" value={sensorData.ph_level.toFixed(1)} unit="" color="#9C27B0" />
             <StatCard icon="thermometer" label="Temperature" value={sensorData.temperature.toFixed(1)} unit="°C" color="#FF5722" />
             <StatCard icon="leaf" label="Nutrients" value={Math.round(sensorData.nutrient_level)} unit="%" color={colors.leaf} />
           </View>

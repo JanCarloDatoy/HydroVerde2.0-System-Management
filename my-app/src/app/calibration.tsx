@@ -6,11 +6,79 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../lib/AuthContext';
 import { colors } from '../lib/theme';
 
-type LettuceProfile = 'romaine' | 'olmetie';
+type LettuceProfile =
+  | 'romaine'
+  | 'batavia'
+  | 'butterhead'
+  | 'crisphead'
+  | 'looseleaf'
+  | 'oakleaf'
+  | 'lollo'
+  | 'other';
 
-const profiles: { id: LettuceProfile; name: string; description: string }[] = [
-  { id: 'romaine', name: 'Romaine', description: 'Upright, crisp-leaf lettuce' },
-  { id: 'olmetie', name: 'Olmetie (Olmeti)', description: 'Green Batavia lettuce' },
+const profiles: {
+  id: LettuceProfile;
+  name: string;
+  description: string;
+  phRange: string;
+  waterTemperatureRange: string;
+}[] = [
+  {
+    id: 'romaine',
+    name: 'Romaine / Cos',
+    description: 'Examples: Parris Island, Little Gem',
+    phRange: '5.5 - 6.5',
+    waterTemperatureRange: '18 - 22 °C',
+  },
+  {
+    id: 'batavia',
+    name: 'Batavia / Summercrisp',
+    description: 'Examples: Olmetie, Nevada',
+    phRange: '5.5 - 6.5',
+    waterTemperatureRange: '18 - 22 °C',
+  },
+  {
+    id: 'butterhead',
+    name: 'Butterhead / Bibb',
+    description: 'Examples: Buttercrunch, Bibb, Boston',
+    phRange: '5.5 - 6.5',
+    waterTemperatureRange: '18 - 22 °C',
+  },
+  {
+    id: 'crisphead',
+    name: 'Crisphead / Iceberg',
+    description: 'Examples: Great Lakes, Ithaca',
+    phRange: '5.5 - 6.5',
+    waterTemperatureRange: '18 - 22 °C',
+  },
+  {
+    id: 'looseleaf',
+    name: 'Looseleaf (green or red)',
+    description: 'Examples: Black Seeded Simpson, Red Sails',
+    phRange: '5.5 - 6.5',
+    waterTemperatureRange: '18 - 22 °C',
+  },
+  {
+    id: 'oakleaf',
+    name: 'Oakleaf (green or red)',
+    description: 'Green Oakleaf and Red Oakleaf types',
+    phRange: '5.5 - 6.5',
+    waterTemperatureRange: '18 - 22 °C',
+  },
+  {
+    id: 'lollo',
+    name: 'Lollo (green or red)',
+    description: 'Examples: Lollo Bionda, Lollo Rossa',
+    phRange: '5.5 - 6.5',
+    waterTemperatureRange: '18 - 22 °C',
+  },
+  {
+    id: 'other',
+    name: 'Other lettuce cultivar',
+    description: 'Use this general profile if your cultivar is not listed',
+    phRange: '5.5 - 6.5',
+    waterTemperatureRange: '18 - 22 °C',
+  },
 ];
 
 export default function CalibrationScreen() {
@@ -39,7 +107,7 @@ export default function CalibrationScreen() {
         </View>
 
         <Text style={styles.intro}>
-          Choose a lettuce profile to see its recommended nutrient-solution targets.
+          Choose a common lettuce type to see general hydroponic nutrient-solution targets.
         </Text>
 
         <View style={styles.profileList}>
@@ -87,7 +155,15 @@ export default function CalibrationScreen() {
               <Text style={styles.targetLabel}>Solution pH</Text>
               <Text style={styles.targetHint}>Acidity / alkalinity</Text>
             </View>
-            <Text style={styles.targetValue}>6.0 - 7.0</Text>
+            <Text style={styles.targetValue}>{selected.phRange}</Text>
+          </View>
+          <View style={styles.divider} />
+          <View style={styles.targetRow}>
+            <View>
+              <Text style={styles.targetLabel}>Water temperature</Text>
+              <Text style={styles.targetHint}>Nutrient-solution reservoir</Text>
+            </View>
+            <Text style={styles.targetValue}>{selected.waterTemperatureRange}</Text>
           </View>
           <View style={styles.divider} />
           <View style={styles.targetRow}>
@@ -102,16 +178,17 @@ export default function CalibrationScreen() {
         <View style={styles.note}>
           <Ionicons name="information-circle-outline" size={20} color={colors.leafDark} />
           <Text style={styles.noteText}>
-            These are crop-growing targets, not sensor calibration offsets. Published general
-            lettuce guidance does not establish different pH or EC targets for Romaine and
-            Olmetie, so both profiles use the same starting range. Check your nutrient supplier's
-            instructions and adjust for your system and plant response.
+            These are general starting ranges, not sensor calibration offsets or cultivar-specific
+            guarantees. Common lettuce types share similar hydroponic pH and reservoir-temperature
+            targets; adjust for your nutrient supplier's instructions, growing stage, and plant
+            response.
           </Text>
         </View>
 
         <Text style={styles.source}>
           References: University of Florida IFAS Extension, Growing Lettuce in Small Hydroponic
-          Systems; Rijk Zwaan, Olmetie RZ variety information.
+          Systems; Rijk Zwaan, Olmetie RZ variety information. Other named cultivars are examples
+          within their common lettuce types.
         </Text>
       </ScrollView>
     </SafeAreaView>
