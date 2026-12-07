@@ -1,9 +1,149 @@
-from channels.testing import WebsocketCommunicator
-from django.test import TransactionTestCase
-from rest_framework.authtoken.models import Token
+import re
+from datetime import timedelta
 
-from accounts.models import User
+from channels.testing import WebsocketCommunicator
+from django.core import mail
+from django.test import TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
+from rest_framework.authtoken.models import Token
+from rest_framework.test import APIClient
+
+from accounts.models import PasswordResetCode, User
 from config.asgi import application
+
+
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    EMAIL_HOST="smtp.example.com",
+    DEFAULT_FROM_EMAIL="noreply@example.com",
+)
+class PasswordResetTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            email="grower@example.com",
+            password="OriginalPassword123!",
+            name="Greenhouse Grower",
+        )
+
+    def test_request_sends_code_without_disclosing_unknown_emails(self):
+        response = self.client.post(
+            "/api/auth/password-reset/request/",
+            {"email": self.user.email},
+            format="json",
+        )
+        unknown_response = self.client.post(
+            "/api/auth/password-reset/request/",
+            {"email": "unknown@example.com"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), unknown_response.json())
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.user.email])
+        self.assertRegex(mail.outbox[0].body, r"\b\d{6}\b")
+
+        code = re.search(r"\b(\d{6})\b", mail.outbox[0].body).group(1)
+        reset = self.user.password_reset_code
+        self.assertNotEqual(reset.code_hash, code)
+
+        self.client.post(
+            "/api/auth/password-reset/request/",
+            {"email": self.user.email},
+            format="json",
+        )
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_valid_code_changes_password_once_and_revokes_auth_token(self):
+        self.client.post(
+            "/api/auth/password-reset/request/",
+            {"email": self.user.email},
+            format="json",
+        )
+        code = re.search(r"\b(\d{6})\b", mail.outbox[0].body).group(1)
+        token = Token.objects.create(user=self.user)
+        payload = {
+            "email": self.user.email,
+            "code": code,
+            "new_password": "NewSecurePassword456!",
+        }
+
+        response = self.client.post(
+            "/api/auth/password-reset/confirm/",
+            payload,
+            format="json",
+        )
+        self.user.refresh_from_db()
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(self.user.check_password(payload["new_password"]))
+        self.assertFalse(Token.objects.filter(pk=token.pk).exists())
+        self.assertFalse(PasswordResetCode.objects.filter(user=self.user).exists())
+        self.assertEqual(
+            self.client.post(
+                "/api/auth/password-reset/confirm/",
+                payload,
+                format="json",
+            ).status_code,
+            400,
+        )
+
+    def test_wrong_codes_are_limited(self):
+        self.client.post(
+            "/api/auth/password-reset/request/",
+            {"email": self.user.email},
+            format="json",
+        )
+        valid_code = re.search(r"\b(\d{6})\b", mail.outbox[0].body).group(1)
+        payload = {
+            "email": self.user.email,
+            "code": "000000" if valid_code != "000000" else "000001",
+            "new_password": "NewSecurePassword456!",
+        }
+
+        for _ in range(5):
+            response = self.client.post(
+                "/api/auth/password-reset/confirm/",
+                payload,
+                format="json",
+            )
+            self.assertEqual(response.status_code, 400)
+
+        payload["code"] = valid_code
+        self.assertEqual(
+            self.client.post(
+                "/api/auth/password-reset/confirm/",
+                payload,
+                format="json",
+            ).status_code,
+            400,
+        )
+
+    def test_expired_code_cannot_reset_password(self):
+        self.client.post(
+            "/api/auth/password-reset/request/",
+            {"email": self.user.email},
+            format="json",
+        )
+        code = re.search(r"\b(\d{6})\b", mail.outbox[0].body).group(1)
+        reset = self.user.password_reset_code
+        reset.expires_at = timezone.now() - timedelta(seconds=1)
+        reset.save(update_fields=("expires_at",))
+
+        response = self.client.post(
+            "/api/auth/password-reset/confirm/",
+            {
+                "email": self.user.email,
+                "code": code,
+                "new_password": "NewSecurePassword456!",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(self.user.check_password("OriginalPassword123!"))
+        self.assertFalse(PasswordResetCode.objects.filter(user=self.user).exists())
 
 
 class WebSocketTests(TransactionTestCase):

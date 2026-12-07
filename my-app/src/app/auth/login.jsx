@@ -55,6 +55,8 @@ export default function Login() {
           placeholder="Your password" secure
         />
 
+        <Link href="/auth/forgot-password" style={styles.forgotLink}>Forgot password?</Link>
+
         <Pressable style={({ pressed }) => [styles.button, pressed && styles.pressed]} onPress={submit} disabled={busy}>
           {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Log in</Text>}
         </Pressable>
@@ -90,4 +92,5 @@ const styles = StyleSheet.create({
   footer: { flexDirection: 'row', justifyContent: 'center', marginTop: 24 },
   muted: { color: colors.muted, fontSize: 15 },
   link: { color: colors.leaf, fontSize: 15, fontWeight: '700' },
+  forgotLink: { color: colors.leaf, fontSize: 14, fontWeight: '700', alignSelf: 'flex-end', marginTop: -8, marginBottom: 16 },
 });

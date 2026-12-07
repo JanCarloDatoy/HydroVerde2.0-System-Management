@@ -27,6 +27,20 @@ services:
         sync: false
       - key: TELEGRAM_CHAT_ID
         sync: false
+      - key: EMAIL_HOST
+        sync: false
+      - key: EMAIL_PORT
+        value: "587"
+      - key: EMAIL_HOST_USER
+        sync: false
+      - key: EMAIL_HOST_PASSWORD
+        sync: false
+      - key: EMAIL_USE_TLS
+        value: "1"
+      - key: EMAIL_USE_SSL
+        value: "0"
+      - key: DEFAULT_FROM_EMAIL
+        sync: false
       - key: ALERT_LOW_WATER_THRESHOLD
         value: "50"
       - key: ALERT_LOW_WATER_RECOVERY

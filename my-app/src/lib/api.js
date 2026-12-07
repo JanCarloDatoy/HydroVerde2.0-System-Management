@@ -53,6 +53,16 @@ export const loginUser = (credentials) => request('/auth/login/', {
   body: credentials,
   timeoutMs: AUTH_REQUEST_TIMEOUT_MS,
 });
+export const requestPasswordReset = (email) => request('/auth/password-reset/request/', {
+  method: 'POST',
+  body: { email },
+  timeoutMs: AUTH_REQUEST_TIMEOUT_MS,
+});
+export const confirmPasswordReset = (details) => request('/auth/password-reset/confirm/', {
+  method: 'POST',
+  body: details,
+  timeoutMs: AUTH_REQUEST_TIMEOUT_MS,
+});
 export const getMe = (token) => request('/auth/me/', { token });
 export const logoutUser = (token) => request('/auth/logout/', { method: 'POST', token });
 export const getTelegramStatus = (token) => request('/auth/telegram/status/', { token });

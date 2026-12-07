@@ -1,11 +1,16 @@
 import hashlib
 import hmac
+import logging
 import re
 import secrets
+import smtplib
 from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework import permissions, status
@@ -13,11 +18,29 @@ from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import TelegramLinkToken
-from .serializers import LoginSerializer, RegisterSerializer, UserSerializer
+from .models import PasswordResetCode, TelegramLinkToken
+from .serializers import (
+    LoginSerializer,
+    PasswordResetConfirmSerializer,
+    PasswordResetRequestSerializer,
+    RegisterSerializer,
+    UserSerializer,
+)
 from .telegram import send_telegram_message
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
+PASSWORD_RESET_RESPONSE = {
+    "detail": "If an account exists for that email, a password reset code has been sent."
+}
+PASSWORD_RESET_CODE_TTL = timedelta(minutes=10)
+PASSWORD_RESET_REQUEST_COOLDOWN = timedelta(minutes=1)
+PASSWORD_RESET_MAX_ATTEMPTS = 5
+
+
+def _password_reset_code_hash(user_id, code):
+    value = f"password-reset:{user_id}:{code}".encode()
+    return hmac.new(settings.SECRET_KEY.encode(), value, hashlib.sha256).hexdigest()
 
 
 def auth_payload(user):
@@ -42,6 +65,134 @@ class LoginView(APIView):
         s = LoginSerializer(data=request.data, context={"request": request})
         s.is_valid(raise_exception=True)
         return Response(auth_payload(s.validated_data["user"]))
+
+
+class PasswordResetRequestView(APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        if not settings.DEBUG and not settings.EMAIL_HOST:
+            return Response(
+                {"detail": "Password reset email is not configured on the server."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        serializer = PasswordResetRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"]
+        now = timezone.now()
+        code = None
+        user_id = None
+        reset_id = None
+
+        with transaction.atomic():
+            user = User.objects.select_for_update().filter(email__iexact=email).first()
+            if user is None:
+                return Response(PASSWORD_RESET_RESPONSE)
+
+            reset = PasswordResetCode.objects.select_for_update().filter(user=user).first()
+            if reset and reset.requested_at > now - PASSWORD_RESET_REQUEST_COOLDOWN:
+                return Response(PASSWORD_RESET_RESPONSE)
+
+            code = f"{secrets.randbelow(1_000_000):06d}"
+            code_hash = _password_reset_code_hash(user.pk, code)
+            if reset is None:
+                reset = PasswordResetCode.objects.create(
+                    user=user,
+                    code_hash=code_hash,
+                    requested_at=now,
+                    expires_at=now + PASSWORD_RESET_CODE_TTL,
+                    failed_attempts=0,
+                )
+            else:
+                reset.code_hash = code_hash
+                reset.requested_at = now
+                reset.expires_at = now + PASSWORD_RESET_CODE_TTL
+                reset.failed_attempts = 0
+                reset.save(
+                    update_fields=("code_hash", "requested_at", "expires_at", "failed_attempts")
+                )
+            user_id = user.pk
+            reset_id = reset.pk
+
+        try:
+            sent = send_mail(
+                subject="Your HydroVerde password reset code",
+                message=(
+                    f"Your HydroVerde password reset code is {code}.\n\n"
+                    "The code expires in 10 minutes and can only be used once. "
+                    "If you did not request this, you can ignore this email."
+                ),
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[email],
+                fail_silently=False,
+            )
+        except (OSError, smtplib.SMTPException) as error:
+            logger.error(
+                "Password reset email delivery failed for user %s (%s).",
+                user_id,
+                type(error).__name__,
+            )
+            sent = 0
+
+        if sent != 1:
+            logger.error("Password reset email was not accepted for delivery to user %s.", user_id)
+            PasswordResetCode.objects.filter(pk=reset_id, code_hash=code_hash).delete()
+
+        return Response(PASSWORD_RESET_RESPONSE)
+
+
+class PasswordResetConfirmView(APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        serializer = PasswordResetConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        now = timezone.now()
+
+        with transaction.atomic():
+            user = User.objects.select_for_update().filter(email__iexact=data["email"]).first()
+            reset = (
+                PasswordResetCode.objects.select_for_update().filter(user=user).first()
+                if user is not None
+                else None
+            )
+            if (
+                reset is None
+                or reset.expires_at <= now
+                or reset.failed_attempts >= PASSWORD_RESET_MAX_ATTEMPTS
+            ):
+                if reset is not None and reset.expires_at <= now:
+                    reset.delete()
+                return Response(
+                    {"detail": "The reset code is invalid or expired."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            expected_hash = _password_reset_code_hash(user.pk, data["code"])
+            if not hmac.compare_digest(reset.code_hash, expected_hash):
+                reset.failed_attempts += 1
+                reset.save(update_fields=("failed_attempts",))
+                return Response(
+                    {"detail": "The reset code is invalid or expired."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            try:
+                validate_password(data["new_password"], user=user)
+            except ValidationError as error:
+                return Response(
+                    {"new_password": error.messages},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            user.set_password(data["new_password"])
+            user.save(update_fields=("password",))
+            reset.delete()
+            Token.objects.filter(user=user).delete()
+
+        return Response({"detail": "Your password has been reset. Please log in."})
 
 
 class MeView(APIView):
