@@ -1,5 +1,6 @@
 import re
 from datetime import timedelta
+from unittest.mock import MagicMock, patch
 
 from channels.testing import WebsocketCommunicator
 from django.core import mail
@@ -8,11 +9,13 @@ from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
+from accounts.email_service import send_password_reset_email
 from accounts.models import PasswordResetCode, User
 from config.asgi import application
 
 
 @override_settings(
+    DEBUG=True,
     EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
     EMAIL_HOST="smtp.example.com",
     DEFAULT_FROM_EMAIL="noreply@example.com",
@@ -144,6 +147,26 @@ class PasswordResetTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertTrue(self.user.check_password("OriginalPassword123!"))
         self.assertFalse(PasswordResetCode.objects.filter(user=self.user).exists())
+
+    @override_settings(
+        DEBUG=False,
+        BREVO_API_KEY="test-api-key",
+        BREVO_SENDER_EMAIL="sender@example.com",
+        BREVO_SENDER_NAME="HydroVerde",
+    )
+    @patch("accounts.email_service.urlopen")
+    def test_production_email_uses_brevo_over_https(self, mock_urlopen):
+        response = MagicMock()
+        response.status = 201
+        response.__enter__.return_value = response
+        mock_urlopen.return_value = response
+
+        self.assertTrue(send_password_reset_email("grower@example.com", "123456"))
+
+        request = mock_urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "https://api.brevo.com/v3/smtp/email")
+        self.assertEqual(request.headers["Api-key"], "test-api-key")
+        self.assertEqual(mock_urlopen.call_args.kwargs["timeout"], 10)
 
 
 class WebSocketTests(TransactionTestCase):

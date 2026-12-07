@@ -3,14 +3,12 @@ import hmac
 import logging
 import re
 import secrets
-import smtplib
 from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
-from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework import permissions, status
@@ -19,6 +17,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import PasswordResetCode, TelegramLinkToken
+from .email_service import send_password_reset_email
 from .serializers import (
     LoginSerializer,
     PasswordResetConfirmSerializer,
@@ -71,7 +70,9 @@ class PasswordResetRequestView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
-        if not settings.DEBUG and not settings.EMAIL_HOST:
+        if not settings.DEBUG and not (
+            settings.BREVO_API_KEY and settings.BREVO_SENDER_EMAIL
+        ):
             return Response(
                 {"detail": "Password reset email is not configured on the server."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -115,27 +116,7 @@ class PasswordResetRequestView(APIView):
             user_id = user.pk
             reset_id = reset.pk
 
-        try:
-            sent = send_mail(
-                subject="Your HydroVerde password reset code",
-                message=(
-                    f"Your HydroVerde password reset code is {code}.\n\n"
-                    "The code expires in 10 minutes and can only be used once. "
-                    "If you did not request this, you can ignore this email."
-                ),
-                from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=[email],
-                fail_silently=False,
-            )
-        except (OSError, smtplib.SMTPException) as error:
-            logger.error(
-                "Password reset email delivery failed for user %s (%s).",
-                user_id,
-                type(error).__name__,
-            )
-            sent = 0
-
-        if sent != 1:
+        if not send_password_reset_email(email, code):
             logger.error("Password reset email was not accepted for delivery to user %s.", user_id)
             PasswordResetCode.objects.filter(pk=reset_id, code_hash=code_hash).delete()
 
