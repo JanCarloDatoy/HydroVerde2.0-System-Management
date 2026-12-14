@@ -50,8 +50,8 @@ unsigned long lastWiFiAttempt = 0;
 bool wifiStatusReported = false;
 bool clockSynchronized = false;
 String controlMode = "Manual";
-String lightOnTime = "06:00";
-String lightOffTime = "18:00";
+String lightOnTime = "18:00";
+String lightOffTime = "05:00";
 String waterPumpOnTime = "06:30";
 String waterPumpOffTime = "07:00";
 String reservoirPumpOnTime = "08:00";
@@ -190,8 +190,8 @@ void pollControlConfig() {
       controlMode = mode;
     }
 
-    lightOnTime = parseJsonString(response, "onTime", "06:00");
-    lightOffTime = parseJsonString(response, "offTime", "18:00");
+    lightOnTime = parseJsonString(response, "onTime", "18:00");
+    lightOffTime = parseJsonString(response, "offTime", "05:00");
     waterPumpOnTime = parseJsonString(response, "onTime", "06:30");
     waterPumpOffTime = parseJsonString(response, "offTime", "07:00");
     reservoirPumpOnTime = parseJsonString(response, "onTime", "08:00");
@@ -292,7 +292,7 @@ void applyScheduleMode() {
 
 void applyAutomaticMode(float airTemperature, float waterTemperature, float humidity, float waterLevel) {
   String now = currentLocalTime();
-  setAutomaticChannel(2, timeWithin(now, "06:00", "18:00"));
+  setAutomaticChannel(2, timeWithin(now, "18:00", "05:00"));
   setAutomaticChannel(0, !isnan(waterLevel) && waterLevel < 30.0);
   setAutomaticChannel(1, !isnan(waterTemperature) && waterTemperature >= RESERVOIR_FAN_WATER_TEMP_C);
 

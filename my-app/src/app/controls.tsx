@@ -18,7 +18,7 @@ type DeviceSchedules = {
 };
 
 const DEFAULT_SCHEDULES: DeviceSchedules = {
-  light: { onTime: '06:00', offTime: '18:00' },
+  light: { onTime: '18:00', offTime: '05:00' },
   waterPump: { onTime: '06:30', offTime: '07:00' },
   reservoirPump: { onTime: '08:00', offTime: '08:15' },
 };
@@ -178,7 +178,7 @@ export default function Controls() {
                         ...previous,
                         [key]: { ...previous[key], onTime },
                       }))}
-                      placeholder="06:00"
+                      placeholder={DEFAULT_SCHEDULES[key].onTime}
                       style={styles.timeInput}
                       maxLength={5}
                     />
@@ -189,7 +189,7 @@ export default function Controls() {
                         ...previous,
                         [key]: { ...previous[key], offTime },
                       }))}
-                      placeholder="18:00"
+                      placeholder={DEFAULT_SCHEDULES[key].offTime}
                       style={styles.timeInput}
                       maxLength={5}
                     />

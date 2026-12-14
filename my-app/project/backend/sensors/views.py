@@ -108,12 +108,20 @@ class ControlConfigView(APIView):
         schedules = cache.get(CACHE_CONTROL_SCHEDULES)
         if not isinstance(schedules, dict):
             schedules = {
-                "light": {"onTime": "06:00", "offTime": "18:00"},
+                "light": {"onTime": "18:00", "offTime": "05:00"},
                 "waterPump": {"onTime": "06:30", "offTime": "07:00"},
                 "reservoirPump": {"onTime": "08:00", "offTime": "08:15"},
             }
         if mode not in ("Automatic", "Schedule", "Manual"):
             mode = "Manual"
+        light_schedule = schedules.get("light")
+        if (
+            isinstance(light_schedule, dict)
+            and light_schedule.get("onTime") == "06:00"
+            and light_schedule.get("offTime") == "18:00"
+        ):
+            schedules["light"] = {"onTime": "18:00", "offTime": "05:00"}
+            cache.set(CACHE_CONTROL_SCHEDULES, schedules, timeout=None)
         return Response({"mode": mode, "schedules": schedules})
 
     def post(self, request):
