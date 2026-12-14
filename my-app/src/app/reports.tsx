@@ -16,7 +16,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../lib/AuthContext';
 import { colors } from '../lib/theme';
 import { getReadingHistory } from '../lib/api';
-import { getSupabaseReadingHistory } from '../lib/supabase';
 import AnimatedButton from '../components/AnimatedButton';
 
 type ReportType = 'System Summary' | 'Sensor Analysis' | 'Device Activity';
@@ -103,30 +102,14 @@ export default function Reports() {
     setIsLoadingReadings(true);
     setReadingsError('');
 
-    Promise.all([getReadingHistory(token, 1000), getSupabaseReadingHistory(1000)])
-      .then(([apiData, supabaseData]: [SensorReading[], SensorReading[]]) => {
-        if (!Array.isArray(apiData) || !Array.isArray(supabaseData)) {
+    getReadingHistory(token, 1000)
+      .then((apiData: SensorReading[]) => {
+        if (!Array.isArray(apiData)) {
           throw new Error('The server returned an invalid readings response.');
         }
-        const uniqueReadings = new Map<string, SensorReading>();
-        [...apiData, ...supabaseData].forEach((reading) => {
-          const key = [
-            reading.device_id ?? '',
-            reading.created_at,
-            reading.ph ?? '',
-            reading.temperature ?? '',
-            reading.water_temperature ?? '',
-            reading.humidity ?? '',
-            reading.water_level ?? '',
-          ].join('|');
-          uniqueReadings.set(key, reading);
-        });
-        const mergedReadings = [...uniqueReadings.values()].sort(
-          (first, second) => Date.parse(second.created_at) - Date.parse(first.created_at)
-        );
         if (active) {
-          setReadings(mergedReadings);
-          setReadingsCapped(apiData.length === 1000 || supabaseData.length === 1000);
+          setReadings(apiData);
+          setReadingsCapped(apiData.length === 1000);
         }
       })
       .catch((error: unknown) => {
