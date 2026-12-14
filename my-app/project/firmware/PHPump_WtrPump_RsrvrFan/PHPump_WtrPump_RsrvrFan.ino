@@ -8,17 +8,19 @@
 #include "secrets.h"
 
 const char* RELAY_URL = "https://hydroverde-api.onrender.com/api/readings/relay/";
+const char* CONTROL_URL = "https://hydroverde-api.onrender.com/api/readings/control/";
 const char* INGEST_URL = "https://hydroverde-api.onrender.com/api/readings/ingest/";
 const char* DEVICE_ID = "hydroverde-main-esp32";
 const char* TIME_ZONE = "Asia/Manila";
 const time_t MINIMUM_VALID_TIME = 1795132800;
 
-// C1: water pump, C2/D2: reservoir fan, C3/D3: unused, C4: exhaust fan
+// C1: water pump, C2/D2: reservoir fan, C3/D3: light, C4: exhaust fan
 const int RELAY_PINS[4] = {16, 17, 18, 19};
 const bool ACTIVE_LOW = true;
 const uint8_t RELAY_ON = ACTIVE_LOW ? LOW : HIGH;
 const uint8_t RELAY_OFF = ACTIVE_LOW ? HIGH : LOW;
 const unsigned long RELAY_POLL_MS = 2000;
+const unsigned long CONTROL_POLL_MS = 5000;
 const unsigned long WIFI_RETRY_MS = 10000;
 
 #define DHT_PIN 13
@@ -39,6 +41,7 @@ OneWire oneWire(WATER_TEMP_PIN);
 DallasTemperature waterTempSensor(&oneWire);
 bool relayState[4] = {false, false, false, false};
 unsigned long lastRelayPoll = 0;
+unsigned long lastControlPoll = 0;
 unsigned long manualCommandUntil = 0;
 DHT dht(DHT_PIN, DHT_TYPE);
 unsigned long lastSensorSend = 0;
@@ -46,6 +49,13 @@ unsigned long lastClockDisplay = 0;
 unsigned long lastWiFiAttempt = 0;
 bool wifiStatusReported = false;
 bool clockSynchronized = false;
+String controlMode = "Manual";
+String lightOnTime = "06:00";
+String lightOffTime = "18:00";
+String waterPumpOnTime = "06:30";
+String waterPumpOffTime = "07:00";
+String reservoirPumpOnTime = "08:00";
+String reservoirPumpOffTime = "08:15";
 
 void setChannel(int index, bool turnOn) {
   if (index < 0 || index > 3) return;
@@ -153,6 +163,65 @@ bool parseRelayState(const String& response, int index, bool& state) {
   return false;
 }
 
+String parseJsonString(const String& response, const String& field, const String& fallback) {
+  const String needle = "\"" + field + "\":";
+  int position = response.indexOf(needle);
+  if (position < 0) return fallback;
+  position += needle.length();
+  while (position < response.length() &&
+         (response[position] == ' ' || response[position] == '\"')) {
+    position++;
+  }
+  int end = response.indexOf('"', position);
+  if (end < 0) return fallback;
+  return response.substring(position, end);
+}
+
+void pollControlConfig() {
+  HTTPClient http;
+  WiFiClientSecure client;
+  if (!beginSecureRequest(http, client, CONTROL_URL)) return;
+  http.addHeader("X-Device-Key", DEVICE_KEY);
+  int code = http.GET();
+  if (code == 200) {
+    String response = http.getString();
+    String mode = parseJsonString(response, "mode", "Manual");
+    if (mode == "Automatic" || mode == "Schedule" || mode == "Manual") {
+      controlMode = mode;
+    }
+
+    lightOnTime = parseJsonString(response, "onTime", "06:00");
+    lightOffTime = parseJsonString(response, "offTime", "18:00");
+    waterPumpOnTime = parseJsonString(response, "onTime", "06:30");
+    waterPumpOffTime = parseJsonString(response, "offTime", "07:00");
+    reservoirPumpOnTime = parseJsonString(response, "onTime", "08:00");
+    reservoirPumpOffTime = parseJsonString(response, "offTime", "08:15");
+
+    int lightPosition = response.indexOf("\"light\"");
+    int waterPosition = response.indexOf("\"waterPump\"");
+    int reservoirPosition = response.indexOf("\"reservoirPump\"");
+    if (lightPosition >= 0) {
+      String lightSection = response.substring(lightPosition);
+      lightOnTime = parseJsonString(lightSection, "onTime", lightOnTime);
+      lightOffTime = parseJsonString(lightSection, "offTime", lightOffTime);
+    }
+    if (waterPosition >= 0) {
+      String waterSection = response.substring(waterPosition);
+      waterPumpOnTime = parseJsonString(waterSection, "onTime", waterPumpOnTime);
+      waterPumpOffTime = parseJsonString(waterSection, "offTime", waterPumpOffTime);
+    }
+    if (reservoirPosition >= 0) {
+      String reservoirSection = response.substring(reservoirPosition);
+      reservoirPumpOnTime = parseJsonString(reservoirSection, "onTime", reservoirPumpOnTime);
+      reservoirPumpOffTime = parseJsonString(reservoirSection, "offTime", reservoirPumpOffTime);
+    }
+  } else {
+    Serial.printf("GET control config -> %d\n", code);
+    printRequestError(client, code);
+  }
+  http.end();
+}
+
 void pollRelayState() {
   HTTPClient http;
   WiFiClientSecure client;
@@ -197,22 +266,40 @@ void setAutomaticChannel(int index, bool turnOn) {
   if (WiFi.status() == WL_CONNECTED) updateRelayServer(index, turnOn);
 }
 
-void applyAutomaticFanThresholds(float airTemperature, float waterTemperature, float humidity) {
-  if (!isnan(waterTemperature)) {
-    setAutomaticChannel(1, waterTemperature >= RESERVOIR_FAN_WATER_TEMP_C);
-  }
+String currentLocalTime() {
+  time_t now = time(nullptr);
+  struct tm localTime;
+  if (localtime_r(&now, &localTime) == nullptr) return "";
+  char text[6];
+  if (strftime(text, sizeof(text), "%H:%M", &localTime) == 0) return "";
+  return String(text);
+}
 
-  const bool airTemperatureValid = !isnan(airTemperature);
-  const bool humidityValid = !isnan(humidity);
-  const bool exhaustFanShouldBeOn =
-      (airTemperatureValid && airTemperature >= EXHAUST_FAN_AIR_TEMP_C) ||
-      (humidityValid && humidity >= EXHAUST_FAN_HUMIDITY_PERCENT);
-  if (
-      exhaustFanShouldBeOn
-      || (airTemperatureValid && humidityValid)
-  ) {
-    setAutomaticChannel(3, exhaustFanShouldBeOn);
-  }
+bool timeWithin(String current, String onTime, String offTime) {
+  if (current.length() != 5 || onTime.length() != 5 || offTime.length() != 5) return false;
+  if (onTime < offTime) return current >= onTime && current < offTime;
+  if (onTime > offTime) return current >= onTime || current < offTime;
+  return false;
+}
+
+void applyScheduleMode() {
+  String now = currentLocalTime();
+  if (now.length() == 0) return;
+  setAutomaticChannel(2, timeWithin(now, lightOnTime, lightOffTime));
+  setAutomaticChannel(0, timeWithin(now, waterPumpOnTime, waterPumpOffTime));
+  setAutomaticChannel(1, timeWithin(now, reservoirPumpOnTime, reservoirPumpOffTime));
+}
+
+void applyAutomaticMode(float airTemperature, float waterTemperature, float humidity, float waterLevel) {
+  String now = currentLocalTime();
+  setAutomaticChannel(2, timeWithin(now, "06:00", "18:00"));
+  setAutomaticChannel(0, !isnan(waterLevel) && waterLevel < 30.0);
+  setAutomaticChannel(1, !isnan(waterTemperature) && waterTemperature >= RESERVOIR_FAN_WATER_TEMP_C);
+
+  bool exhaustFanShouldBeOn =
+      (!isnan(airTemperature) && airTemperature >= EXHAUST_FAN_AIR_TEMP_C) ||
+      (!isnan(humidity) && humidity >= EXHAUST_FAN_HUMIDITY_PERCENT);
+  setAutomaticChannel(3, exhaustFanShouldBeOn);
 }
 
 void setChannelAndSync(int index, bool turnOn) {
@@ -259,7 +346,11 @@ void sendSensorReadings() {
   float distanceCm = readDistanceCm();
   float waterLevel = distanceToWaterPercent(distanceCm);
 
-  applyAutomaticFanThresholds(temperature, waterTemperature, humidity);
+  if (controlMode == "Schedule") {
+    applyScheduleMode();
+  } else if (controlMode == "Automatic") {
+    applyAutomaticMode(temperature, waterTemperature, humidity, waterLevel);
+  }
 
   if (isnan(waterTemperature)) {
     Serial.println("Water temp: FAILED");
@@ -312,7 +403,7 @@ void setup() {
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   lastWiFiAttempt = millis();
   Serial.println("HydroVerde relay controller ready.");
-  Serial.printf("C1=Water pump C2/D2=Reservoir fan C3/D3=Unused C4=Exhaust fan; clock timezone=%s\n", TIME_ZONE);
+  Serial.printf("C1=Water pump C2/D2=Reservoir fan C3/D3=Light C4=Exhaust fan; clock timezone=%s\n", TIME_ZONE);
   Serial.println("Commands: 1on/1off, 2on/2off, 3on/3off, 4on/4off");
   Serial.println("Short commands: 1/2/3/4 toggle each relay; alloff");
 
@@ -334,6 +425,10 @@ void loop() {
   if (WiFi.status() == WL_CONNECTED && now - lastRelayPoll >= RELAY_POLL_MS) {
     lastRelayPoll = now;
     if ((int32_t)(millis() - manualCommandUntil) >= 0) pollRelayState();
+  }
+  if (WiFi.status() == WL_CONNECTED && now - lastControlPoll >= CONTROL_POLL_MS) {
+    lastControlPoll = now;
+    pollControlConfig();
   }
 
   if (Serial.available() > 0) {

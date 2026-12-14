@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Redirect, useRouter } from 'expo-router';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import SensorDashboard from '../components/SensorDashboard';
 import { useAuth } from '../lib/AuthContext';
 import {
@@ -13,6 +13,7 @@ import {
   setRelayStates,
 } from '../lib/api';
 import { colors } from '../lib/theme';
+import { useSensors } from '../lib/useSensors';
  
 function getGreeting() {
   const hour = new Date().getHours();
@@ -34,6 +35,27 @@ export default function HomeScreen() {
   const [telegramBusy, setTelegramBusy] = useState(false);
   const [telegramError, setTelegramError] = useState('');
   const [currentTime, setCurrentTime] = useState(() => new Date());
+  const { reading: latestReading } = useSensors();
+  const lastWebAlertRef = useRef('');
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !latestReading) return;
+    const alerts: string[] = [];
+    if (latestReading.water_level != null && latestReading.water_level < 30) {
+      alerts.push(`Water level is low: ${latestReading.water_level}%`);
+    }
+    if (latestReading.ph != null && (latestReading.ph < 5.5 || latestReading.ph > 7.5)) {
+      alerts.push(`pH is outside the safe range: ${latestReading.ph}`);
+    }
+    if (latestReading.temperature != null && (latestReading.temperature < 18 || latestReading.temperature > 28)) {
+      alerts.push(`Temperature is outside the safe range: ${latestReading.temperature} C`);
+    }
+    const alertKey = `${latestReading.created_at}|${alerts.join('|')}`;
+    if (alerts.length && alertKey !== lastWebAlertRef.current) {
+      lastWebAlertRef.current = alertKey;
+      window.alert(`HydroVerde alert\n\n${alerts.join('\n')}`);
+    }
+  }, [latestReading]);
 
   useEffect(() => {
     const interval = setInterval(() => setCurrentTime(new Date()), 1000);
@@ -170,14 +192,24 @@ export default function HomeScreen() {
             <Text style={styles.brandName}>HydroVerde</Text>
           </View>
  
-          <Pressable
-            onPress={handleLogout}
-            hitSlop={10}
-            accessibilityLabel="Log out"
-            style={({ pressed }) => [styles.logout, pressed && styles.logoutPressed]}
-          >
-            <Ionicons name="log-out-outline" size={22} color={colors.ink} />
-          </Pressable>
+          <View style={styles.headerActions}>
+            <Pressable
+              onPress={() => router.push('/account-settings')}
+              hitSlop={10}
+              accessibilityLabel="Account settings"
+              style={({ pressed }) => [styles.headerButton, pressed && styles.logoutPressed]}
+            >
+              <Ionicons name="person-circle-outline" size={22} color={colors.ink} />
+            </Pressable>
+            <Pressable
+              onPress={handleLogout}
+              hitSlop={10}
+              accessibilityLabel="Log out"
+              style={({ pressed }) => [styles.headerButton, pressed && styles.logoutPressed]}
+            >
+              <Ionicons name="log-out-outline" size={22} color={colors.ink} />
+            </Pressable>
+          </View>
         </View>
  
         <ScrollView
@@ -227,6 +259,21 @@ export default function HomeScreen() {
             <View style={styles.reportsCopy}>
               <Text style={styles.reportsTitle}>Crop calibration</Text>
               <Text style={styles.reportsSubtitle}>View Romaine and Olmetie growing targets</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.muted} />
+          </Pressable>
+
+          <Pressable
+            onPress={() => router.push('/contact-support')}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.reportsButton, pressed && styles.reportsButtonPressed]}
+          >
+            <View style={styles.reportsIcon}>
+              <Ionicons name="chatbubble-ellipses-outline" size={22} color={colors.leaf} />
+            </View>
+            <View style={styles.reportsCopy}>
+              <Text style={styles.reportsTitle}>Contact support</Text>
+              <Text style={styles.reportsSubtitle}>Get help with accounts or system issues</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.muted} />
           </Pressable>
@@ -379,7 +426,8 @@ const styles = StyleSheet.create({
     color: colors.ink,
     letterSpacing: -0.3,
   },
-  logout: {
+  headerActions: { flexDirection: 'row', gap: 8 },
+  headerButton: {
     width: 40,
     height: 40,
     borderRadius: 12,

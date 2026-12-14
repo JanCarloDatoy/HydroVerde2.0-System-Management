@@ -180,6 +180,31 @@ class MeView(APIView):
     def get(self, request):
         return Response(UserSerializer(request.user).data)
 
+    def patch(self, request):
+        name = request.data.get("name")
+        email = request.data.get("email")
+
+        if name is not None:
+            name = str(name).strip()
+            if not name:
+                return Response({"name": ["Name cannot be empty."]}, status=status.HTTP_400_BAD_REQUEST)
+            request.user.name = name
+
+        if email is not None:
+            email = str(email).strip().lower()
+            if not email:
+                return Response({"email": ["Email cannot be empty."]}, status=status.HTTP_400_BAD_REQUEST)
+            if User.objects.filter(email__iexact=email).exclude(pk=request.user.pk).exists():
+                return Response(
+                    {"email": ["An account with this email already exists."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            request.user.email = email
+
+        if name is not None or email is not None:
+            request.user.save(update_fields=[field for field in ("name", "email") if request.data.get(field) is not None])
+        return Response(UserSerializer(request.user).data)
+
 
 class LogoutView(APIView):
     def post(self, request):

@@ -85,6 +85,67 @@ class ReadingHistoryView(generics.ListAPIView):
 
 CACHE_RELAY_1 = "hydroverde_relay_1"
 CACHE_RELAY_3 = "hydroverde_relay_3"
+CACHE_CONTROL_MODE = "hydroverde_control_mode"
+CACHE_CONTROL_SCHEDULES = "hydroverde_control_schedules"
+
+
+class ControlConfigView(APIView):
+    """Shared control mode and device schedules for the app and ESP32."""
+
+    authentication_classes = [TokenAuthentication]
+
+    def get_permissions(self):
+        key = self.request.headers.get("X-Device-Key", "")
+        if key and hasattr(settings, "DEVICE_API_KEY"):
+            if hmac.compare_digest(key, settings.DEVICE_API_KEY):
+                return []
+        if getattr(self.request, "auth", None) is not None:
+            return []
+        return [IsAuthenticated()]
+
+    def get(self, request):
+        mode = cache.get(CACHE_CONTROL_MODE, "Manual")
+        schedules = cache.get(CACHE_CONTROL_SCHEDULES)
+        if not isinstance(schedules, dict):
+            schedules = {
+                "light": {"onTime": "06:00", "offTime": "18:00"},
+                "waterPump": {"onTime": "06:30", "offTime": "07:00"},
+                "reservoirPump": {"onTime": "08:00", "offTime": "08:15"},
+            }
+        if mode not in ("Automatic", "Schedule", "Manual"):
+            mode = "Manual"
+        return Response({"mode": mode, "schedules": schedules})
+
+    def post(self, request):
+        key = request.headers.get("X-Device-Key", "")
+        is_device = bool(
+            key
+            and hasattr(settings, "DEVICE_API_KEY")
+            and hmac.compare_digest(key, settings.DEVICE_API_KEY)
+        )
+        if not is_device and (not request.user or not request.user.is_authenticated):
+            return Response(
+                {"detail": "Authentication required."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        mode = request.data.get("mode")
+        schedules = request.data.get("schedules")
+        if mode is not None:
+            if mode not in ("Automatic", "Schedule", "Manual"):
+                return Response(
+                    {"detail": "Mode must be Automatic, Schedule, or Manual."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            cache.set(CACHE_CONTROL_MODE, mode, timeout=None)
+        if schedules is not None:
+            if not isinstance(schedules, dict):
+                return Response(
+                    {"detail": "Schedules must be an object."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            cache.set(CACHE_CONTROL_SCHEDULES, schedules, timeout=None)
+        return self.get(request)
 
 
 class RelayControlView(APIView):

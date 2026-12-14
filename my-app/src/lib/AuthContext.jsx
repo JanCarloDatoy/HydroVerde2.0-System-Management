@@ -10,6 +10,7 @@ const defaultAuthContext = {
   signIn: async () => {},
   signUp: async () => {},
   signOut: async () => {},
+  refreshUser: async () => null,
 };
 
 const AuthContext = createContext(defaultAuthContext);
@@ -52,8 +53,15 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  const refreshUser = async () => {
+    if (!token) return null;
+    const updatedUser = await getMe(token);
+    setUser(updatedUser);
+    return updatedUser;
+  };
+
   return (
-    <AuthContext.Provider value={{ user, token, loading, signIn, signUp, signOut }}>
+    <AuthContext.Provider value={{ user, token, loading, signIn, signUp, signOut, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

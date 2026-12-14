@@ -64,6 +64,7 @@ export const confirmPasswordReset = (details) => request('/auth/password-reset/c
   timeoutMs: AUTH_REQUEST_TIMEOUT_MS,
 });
 export const getMe = (token) => request('/auth/me/', { token });
+export const updateAccount = (token, details) => request('/auth/me/', { method: 'PATCH', body: details, token });
 export const logoutUser = (token) => request('/auth/logout/', { method: 'POST', token });
 export const getTelegramStatus = (token) => request('/auth/telegram/status/', { token });
 export const createTelegramLink = (token) => request('/auth/telegram/link/', { method: 'POST', token });
@@ -74,3 +75,5 @@ export const getReadingHistory = (token, limit = 100) => request(`/readings/?lim
 
 export const getRelayStates = (token) => request('/readings/relay/', { token });
 export const setRelayStates = (token, states) => request('/readings/relay/', { method: 'POST', body: states, token });
+export const getControlConfig = (token) => request('/readings/control/', { token });
+export const setControlConfig = (token, config) => request('/readings/control/', { method: 'POST', body: config, token });
