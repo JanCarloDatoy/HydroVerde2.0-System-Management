@@ -8,6 +8,7 @@ import { useAuth } from '../lib/AuthContext';
 import {
   createTelegramLink,
   disconnectTelegram,
+  getControlConfig,
   getRelayStates,
   getTelegramStatus,
   setRelayStates,
@@ -26,9 +27,12 @@ export default function HomeScreen() {
   const router = useRouter();
   const { user, loading, token, signOut } = useAuth();
   const [waterPumpOn, setWaterPumpOn] = useState(false);
+  const [lightOn, setLightOn] = useState(false);
   const [reservoirFanOn, setReservoirFanOn] = useState(false);
   const [exhaustFanOn, setExhaustFanOn] = useState(false);
-  const [relayBusy, setRelayBusy] = useState<1 | 2 | 4 | null>(null);
+  const [controlMode, setControlMode] = useState<'Automatic' | 'Schedule' | 'Manual'>('Manual');
+  const [controlModeLoaded, setControlModeLoaded] = useState(false);
+  const [relayBusy, setRelayBusy] = useState<1 | 2 | 3 | 4 | null>(null);
   const [relayError, setRelayError] = useState('');
   const [telegramConnected, setTelegramConnected] = useState(false);
   const [telegramPending, setTelegramPending] = useState(false);
@@ -77,11 +81,22 @@ export default function HomeScreen() {
     if (!token) return;
 
     let active = true;
+    getControlConfig(token)
+      .then((config) => {
+        if (!active) return;
+        setControlMode(
+          config.mode === 'Automatic' || config.mode === 'Schedule' ? config.mode : 'Manual',
+        );
+        setControlModeLoaded(true);
+      })
+      .catch(() => setControlModeLoaded(true));
+
     const refreshRelayState = () => {
       getRelayStates(token)
         .then((states) => {
           if (!active) return;
           setWaterPumpOn(Boolean(states.relay_1));
+          setLightOn(Boolean(states.relay_3));
           setReservoirFanOn(Boolean(states.relay_2));
           setExhaustFanOn(Boolean(states.relay_4));
         })
@@ -165,8 +180,12 @@ export default function HomeScreen() {
     }
   };
  
-  const toggleRelay = async (channel: 1 | 2 | 4, currentState: boolean, setState: (value: boolean) => void) => {
-    if (!token || relayBusy !== null) return;
+  const toggleRelay = async (
+    channel: 1 | 2 | 3 | 4,
+    currentState: boolean,
+    setState: (value: boolean) => void,
+  ) => {
+    if (!token || !controlModeLoaded || relayBusy !== null || controlMode !== 'Manual') return;
     const nextState = !currentState;
     setRelayBusy(channel);
     setRelayError('');
@@ -312,8 +331,56 @@ export default function HomeScreen() {
             </Pressable>
           </View>
 
-          <Text style={styles.section}>Manual controls</Text>
+          <View style={styles.sectionHeader}>
+            <View>
+              <Text style={[styles.section, styles.sectionInHeader]}>Manual controls</Text>
+              <Text style={styles.sectionSubtitle}>
+                {!controlModeLoaded
+                  ? 'Loading control mode…'
+                  : controlMode === 'Manual'
+                  ? 'Tap a power button to change a device.'
+                  : `${controlMode} mode is active; controls are managed automatically.`}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => router.push('/controls')}
+              accessibilityRole="button"
+              accessibilityLabel="Open device controls and schedules"
+              style={({ pressed }) => [styles.configureButton, pressed && styles.reportsButtonPressed]}
+            >
+              <Ionicons name="settings-outline" size={18} color={colors.leaf} />
+              <Text style={styles.configureButtonText}>Configure</Text>
+            </Pressable>
+          </View>
           {!!relayError && <Text style={styles.relayError}>{relayError}</Text>}
+          <View style={styles.controls}>
+            <View style={styles.control}>
+              <Text style={styles.controlLabel}>LED Light</Text>
+              <View style={styles.statusRow}>
+                <View style={[styles.statusDot, { backgroundColor: lightOn ? colors.leaf : colors.muted }]} />
+                <Text style={[styles.controlStatus, { color: lightOn ? colors.leaf : colors.muted }]}>
+                  {lightOn ? 'TURNED ON' : 'TURNED OFF'}
+                </Text>
+              </View>
+            </View>
+            <Pressable
+              onPress={() => toggleRelay(3, lightOn, setLightOn)}
+              disabled={!controlModeLoaded || controlMode !== 'Manual' || (relayBusy !== null && relayBusy !== 3)}
+              accessibilityRole="button"
+              accessibilityLabel={lightOn ? 'Turn LED light off' : 'Turn LED light on'}
+              style={({ pressed }) => [
+                styles.controlButton,
+                lightOn && styles.controlButtonActive,
+                pressed && styles.controlButtonPressed,
+                (!controlModeLoaded || controlMode !== 'Manual' || relayBusy === 3) && styles.controlButtonDisabled,
+              ]}
+            >
+              {relayBusy === 3
+                ? <ActivityIndicator size="small" color="#fff" />
+                : <Ionicons name="power" size={24} color="#fff" />}
+            </Pressable>
+          </View>
+
           <View style={styles.controls}>
             <View style={styles.control}>
               <Text style={styles.controlLabel}>Water Pump</Text>
@@ -326,14 +393,14 @@ export default function HomeScreen() {
             </View>
             <Pressable
               onPress={() => toggleRelay(1, waterPumpOn, setWaterPumpOn)}
-              disabled={relayBusy !== null && relayBusy !== 1}
+              disabled={!controlModeLoaded || controlMode !== 'Manual' || (relayBusy !== null && relayBusy !== 1)}
               accessibilityRole="button"
               accessibilityLabel={waterPumpOn ? 'Turn water pump off' : 'Turn water pump on'}
               style={({ pressed }) => [
                 styles.controlButton,
                 waterPumpOn && styles.controlButtonActive,
                 pressed && styles.controlButtonPressed,
-                relayBusy === 1 && styles.controlButtonDisabled,
+                (!controlModeLoaded || controlMode !== 'Manual' || relayBusy === 1) && styles.controlButtonDisabled,
               ]}
             >
               {relayBusy === 1
@@ -354,14 +421,14 @@ export default function HomeScreen() {
             </View>
             <Pressable
               onPress={() => toggleRelay(2, reservoirFanOn, setReservoirFanOn)}
-              disabled={relayBusy !== null && relayBusy !== 2}
+              disabled={!controlModeLoaded || controlMode !== 'Manual' || (relayBusy !== null && relayBusy !== 2)}
               accessibilityRole="button"
               accessibilityLabel={reservoirFanOn ? 'Turn reservoir fan off' : 'Turn reservoir fan on'}
               style={({ pressed }) => [
                 styles.controlButton,
                 reservoirFanOn && styles.controlButtonActive,
                 pressed && styles.controlButtonPressed,
-                relayBusy === 2 && styles.controlButtonDisabled,
+                (!controlModeLoaded || controlMode !== 'Manual' || relayBusy === 2) && styles.controlButtonDisabled,
               ]}
             >
               {relayBusy === 2
@@ -382,14 +449,14 @@ export default function HomeScreen() {
             </View>
             <Pressable
               onPress={() => toggleRelay(4, exhaustFanOn, setExhaustFanOn)}
-              disabled={relayBusy !== null && relayBusy !== 4}
+              disabled={!controlModeLoaded || controlMode !== 'Manual' || (relayBusy !== null && relayBusy !== 4)}
               accessibilityRole="button"
               accessibilityLabel={exhaustFanOn ? 'Turn exhaust fan off' : 'Turn exhaust fan on'}
               style={({ pressed }) => [
                 styles.controlButton,
                 exhaustFanOn && styles.controlButtonActive,
                 pressed && styles.controlButtonPressed,
-                relayBusy === 4 && styles.controlButtonDisabled,
+                (!controlModeLoaded || controlMode !== 'Manual' || relayBusy === 4) && styles.controlButtonDisabled,
               ]}
             >
               {relayBusy === 4
@@ -443,6 +510,40 @@ const styles = StyleSheet.create({
     color: colors.ink,
     marginTop: 28,
     marginBottom: 12,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginTop: 28,
+    marginBottom: 12,
+  },
+  sectionInHeader: {
+    marginTop: 0,
+    marginBottom: 4,
+  },
+  sectionSubtitle: {
+    maxWidth: 230,
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.muted,
+  },
+  configureButton: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.mist,
+    paddingHorizontal: 12,
+  },
+  configureButtonText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.leaf,
   },
   reportsButton: {
     flexDirection: 'row',
