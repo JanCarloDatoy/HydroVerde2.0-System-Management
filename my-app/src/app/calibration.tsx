@@ -144,10 +144,10 @@ export default function CalibrationScreen() {
         <View style={styles.note}>
           <Ionicons name="information-circle-outline" size={20} color={colors.leafDark} />
           <Text style={styles.noteText}>
-            Selecting a type saves these target ranges for sensor alerts and reports throughout the
-            app. They are general lettuce starting ranges, not hardware calibration offsets or
-            cultivar-specific guarantees. Common lettuce types share similar starting ranges; adjust
-            for your nutrient supplier&apos;s instructions, growing stage, and plant response.
+            These are general lettuce starting ranges, not alert thresholds, hardware calibration
+            offsets, or cultivar-specific guarantees. Alerts trigger at 35°C air temperature, 29°C
+            water temperature, or a water level at or below 30%. Adjust crop targets for your
+            nutrient supplier&apos;s instructions, growing stage, and plant response.
           </Text>
         </View>
 

@@ -17,20 +17,22 @@ GOOD = {"ph": 6.2, "temperature": 24.5, "humidity": 70, "water_level": 80, "shad
 
 class SensorTests(TransactionTestCase):
     @override_settings(
-        ALERT_LOW_WATER_THRESHOLD=50,
+        ALERT_LOW_WATER_THRESHOLD=30,
         ALERT_LOW_WATER_RECOVERY=80,
-        ALERT_HIGH_WATER_TEMP_C=36,
+        ALERT_HIGH_AIR_TEMP_C=35,
+        ALERT_HIGH_WATER_TEMP_C=29,
         ALERT_HIGH_HUMIDITY_PERCENT=90,
         WATER_TEMPERATURE_DEVICE_IDS=("water-sensor-1",),
         TELEGRAM_BOT_TOKEN="test-token",
         TELEGRAM_CHAT_ID="test-chat",
     )
     def test_low_water_alert_rearms_at_recovery_level(self):
+        cache.set("hydroverde_control_mode", "Manual")
         cache.delete("hydroverde_relay_4")
         client = APIClient()
         headers = {"HTTP_X_DEVICE_KEY": "dev-device-key", "HTTP_X_DEVICE_ID": "water-sensor-1"}
         with patch("sensors.alerts.send_telegram_alert") as send_alert:
-            for level in (50, 65, 79):
+            for level in (30, 65, 79):
                 response = client.post(
                     "/api/readings/ingest/",
                     {"temperature": 25, "water_level": level},
@@ -53,7 +55,7 @@ class SensorTests(TransactionTestCase):
 
             response = client.post(
                 "/api/readings/ingest/",
-                {"temperature": 25, "water_level": 50},
+                {"temperature": 25, "water_level": 30},
                 format="json",
                 **headers,
             )
@@ -64,21 +66,24 @@ class SensorTests(TransactionTestCase):
         ALERT_LOW_WATER_THRESHOLD=50,
         ALERT_LOW_WATER_RECOVERY=80,
         ALERT_HIGH_WATER_TEMP_C=36,
+        ALERT_HIGH_AIR_TEMP_C=35,
         ALERT_HIGH_HUMIDITY_PERCENT=90,
         RESERVOIR_FAN_WATER_TEMP_C=28,
-        EXHAUST_FAN_AIR_TEMP_C=30,
+        EXHAUST_FAN_AIR_TEMP_C=35,
+        EXHAUST_FAN_AIR_TEMP_OFF_C=30,
         WATER_TEMPERATURE_DEVICE_IDS=("water-sensor-1",),
         TELEGRAM_BOT_TOKEN="test-token",
         TELEGRAM_CHAT_ID="test-chat",
     )
     def test_air_temperature_and_humidity_control_exhaust_relay_4(self):
+        cache.set("hydroverde_control_mode", "Automatic")
         cache.delete("hydroverde_relay_2")
         cache.delete("hydroverde_relay_4")
         client = APIClient()
         with patch("sensors.alerts.send_telegram_alert") as send_alert:
             response = client.post(
                 "/api/readings/ingest/",
-                {"temperature": 29, "water_temperature": 27.9, "humidity": 70},
+                {"temperature": 34.9, "water_temperature": 27.9, "humidity": 70},
                 format="json",
                 HTTP_X_DEVICE_KEY="dev-device-key",
                 HTTP_X_DEVICE_ID="hydroverde-main-esp32",
@@ -90,18 +95,18 @@ class SensorTests(TransactionTestCase):
 
             response = client.post(
                 "/api/readings/ingest/",
-                {"temperature": 29, "water_temperature": 28, "humidity": 70},
+                {"temperature": 35, "water_temperature": 28, "humidity": 70},
                 format="json",
                 HTTP_X_DEVICE_KEY="dev-device-key",
                 HTTP_X_DEVICE_ID="hydroverde-main-esp32",
             )
             assert response.status_code == 201, response.content
             assert cache.get("hydroverde_relay_2") is True
-            assert cache.get("hydroverde_relay_4") is False
+            assert cache.get("hydroverde_relay_4") is True
 
             response = client.post(
                 "/api/readings/ingest/",
-                {"temperature": 30, "water_temperature": 27, "humidity": 70},
+                {"temperature": 32, "water_temperature": 27, "humidity": 70},
                 format="json",
                 HTTP_X_DEVICE_KEY="dev-device-key",
                 HTTP_X_DEVICE_ID="hydroverde-main-esp32",
@@ -132,15 +137,92 @@ class SensorTests(TransactionTestCase):
             assert send_alert.call_count == 1
 
     @override_settings(
-        ALERT_HIGH_WATER_TEMP_C=36,
+        ALERT_LOW_WATER_THRESHOLD=30,
+        ALERT_LOW_WATER_RECOVERY=80,
+        ALERT_HIGH_AIR_TEMP_C=35,
+        ALERT_HIGH_WATER_TEMP_C=29,
         ALERT_HIGH_HUMIDITY_PERCENT=90,
         RESERVOIR_FAN_WATER_TEMP_C=28,
-        EXHAUST_FAN_AIR_TEMP_C=30,
+        WATER_TEMPERATURE_DEVICE_IDS=("water-sensor-1",),
+        TELEGRAM_BOT_TOKEN="test-token",
+        TELEGRAM_CHAT_ID="test-chat",
+    )
+    def test_sensor_alerts_use_configured_temperature_and_water_thresholds(self):
+        cache.set("hydroverde_control_mode", "Manual")
+        for alert_type in ("low_water", "hot_air", "hot_water"):
+            AlertState.objects.filter(pk=alert_type).delete()
+
+        client = APIClient()
+        headers = {
+            "HTTP_X_DEVICE_KEY": "dev-device-key",
+            "HTTP_X_DEVICE_ID": "hydroverde-main-esp32",
+        }
+        with patch("sensors.alerts.send_telegram_alert") as send_alert:
+            response = client.post(
+                "/api/readings/ingest/",
+                {
+                    "temperature": 34.9,
+                    "water_temperature": 28.9,
+                    "water_level": 30.1,
+                    "humidity": 100,
+                },
+                format="json",
+                **headers,
+            )
+            assert response.status_code == 201, response.content
+            send_alert.assert_not_called()
+
+            response = client.post(
+                "/api/readings/ingest/",
+                {
+                    "temperature": 35,
+                    "water_temperature": 29,
+                    "water_level": 30,
+                    "humidity": 70,
+                },
+                format="json",
+                **headers,
+            )
+            assert response.status_code == 201, response.content
+            send_alert.assert_called_once()
+            message = send_alert.call_args.args[0]
+            assert "Air temperature is high: 35.0°C" in message
+            assert "Water temperature is hot: 29.0°C" in message
+            assert "Water level is low: 30.0%" in message
+            assert "Humidity" not in message
+
+    @override_settings(
+        RESERVOIR_FAN_WATER_TEMP_C=28,
+        WATER_TEMPERATURE_DEVICE_IDS=("water-sensor-1",),
+    )
+    def test_manual_reservoir_relay_is_not_overridden_by_sensor_readings(self):
+        cache.set("hydroverde_control_mode", "Manual")
+        cache.set("hydroverde_relay_2", True, timeout=None)
+
+        response = APIClient().post(
+            "/api/readings/ingest/",
+            {"temperature": 24, "water_temperature": 20, "humidity": 70},
+            format="json",
+            HTTP_X_DEVICE_KEY="dev-device-key",
+            HTTP_X_DEVICE_ID="hydroverde-main-esp32",
+        )
+
+        assert response.status_code == 201, response.content
+        assert cache.get("hydroverde_relay_2") is True
+
+    @override_settings(
+        ALERT_HIGH_AIR_TEMP_C=35,
+        ALERT_HIGH_WATER_TEMP_C=29,
+        ALERT_HIGH_HUMIDITY_PERCENT=90,
+        RESERVOIR_FAN_WATER_TEMP_C=28,
+        EXHAUST_FAN_AIR_TEMP_C=35,
+        EXHAUST_FAN_AIR_TEMP_OFF_C=30,
         WATER_TEMPERATURE_DEVICE_IDS=("water-sensor-1",),
         TELEGRAM_BOT_TOKEN="test-token",
         TELEGRAM_CHAT_ID="test-chat",
     )
     def test_integrated_device_reports_and_alerts_on_water_temperature(self):
+        cache.set("hydroverde_control_mode", "Automatic")
         cache.delete("hydroverde_relay_2")
         cache.delete("hydroverde_relay_4")
         client = APIClient()
@@ -153,7 +235,7 @@ class SensorTests(TransactionTestCase):
                 "/api/readings/ingest/",
                 {
                     "temperature": 24,
-                    "water_temperature": 36,
+                    "water_temperature": 29,
                     "humidity": 70,
                     "water_level": 90,
                 },
@@ -161,15 +243,15 @@ class SensorTests(TransactionTestCase):
                 **headers,
             )
             assert response.status_code == 201, response.content
-            assert response.json()["water_temperature"] == 36
+            assert response.json()["water_temperature"] == 29
             assert cache.get("hydroverde_relay_2") is True
             assert cache.get("hydroverde_relay_4") is False
             send_alert.assert_called_once()
-            assert "Water temperature is hot: 36.0°C" in send_alert.call_args.args[0]
+            assert "Water temperature is hot: 29.0°C" in send_alert.call_args.args[0]
 
             response = client.post(
                 "/api/readings/ingest/",
-                {"temperature": 24, "water_temperature": 35, "humidity": 70, "water_level": 90},
+                {"temperature": 24, "water_temperature": 28.9, "humidity": 70, "water_level": 90},
                 format="json",
                 **headers,
             )

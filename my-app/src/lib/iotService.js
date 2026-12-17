@@ -1,5 +1,6 @@
 // IoT Data Service - Simulates real-time sensor data
 // Replace with actual API/MQTT connections when hardware is available
+import { getSensorAlerts } from './sensorAlerts';
 
 const SENSOR_TYPES = {
   WATER_LEVEL: 'water_level',
@@ -18,14 +19,6 @@ const ACTUATOR_TYPES = {
   LED_LIGHT: 'led_light',
   FAN: 'fan',
   VALVE: 'valve',
-};
-
-const THRESHOLDS = {
-  water_level: { min: 30, max: 90, critical: 20 },
-  ph_level: { min: 5.5, max: 7.5, critical: 5.0 },
-  temperature: { min: 18, max: 28, critical: 35 },
-  humidity: { min: 40, max: 80, critical: 90 },
-  nutrient_level: { min: 50, max: 100, critical: 30 },
 };
 
 // Mock sensor data
@@ -122,34 +115,10 @@ export function controlActuator(actuator, state) {
 
 // Check for threshold violations
 export function checkThresholds() {
-  const alerts = [];
-  
-  Object.keys(THRESHOLDS).forEach(sensor => {
-    const value = sensorData[sensor];
-    const threshold = THRESHOLDS[sensor];
-    
-    if (value <= threshold.critical) {
-      alerts.push({
-        type: 'critical',
-        sensor,
-        message: `${formatSensorName(sensor)} is critically low: ${value}`,
-        value,
-      });
-    } else if (value < threshold.min || value > threshold.max) {
-      alerts.push({
-        type: 'warning',
-        sensor,
-        message: `${formatSensorName(sensor)} is out of range: ${value}`,
-        value,
-      });
-    }
-  });
-  
-  return alerts;
-}
-
-function formatSensorName(sensor) {
-  return sensor.split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+  return getSensorAlerts(sensorData).map((message) => ({
+    type: 'warning',
+    message,
+  }));
 }
 
 // Simulate real-time data updates (call this periodically)
@@ -165,4 +134,4 @@ export function simulateSensorUpdate() {
   return getSensorData();
 }
 
-export { SENSOR_TYPES, ACTUATOR_TYPES, THRESHOLDS };
+export { SENSOR_TYPES, ACTUATOR_TYPES };

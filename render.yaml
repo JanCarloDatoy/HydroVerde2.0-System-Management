@@ -34,16 +34,20 @@ services:
       - key: BREVO_SENDER_NAME
         value: HydroVerde
       - key: ALERT_LOW_WATER_THRESHOLD
-        value: "50"
+        value: "30"
       - key: ALERT_LOW_WATER_RECOVERY
         value: "80"
+      - key: ALERT_HIGH_AIR_TEMP_C
+        value: "35"
       - key: ALERT_HIGH_WATER_TEMP_C
-        value: "36"
+        value: "29"
       - key: ALERT_HIGH_HUMIDITY_PERCENT
         value: "90"
       - key: RESERVOIR_FAN_WATER_TEMP_C
         value: "28"
       - key: EXHAUST_FAN_AIR_TEMP_C
+        value: "35"
+      - key: EXHAUST_FAN_AIR_TEMP_OFF_C
         value: "30"
       - key: WATER_TEMPERATURE_DEVICE_IDS
         value: water-sensor-1

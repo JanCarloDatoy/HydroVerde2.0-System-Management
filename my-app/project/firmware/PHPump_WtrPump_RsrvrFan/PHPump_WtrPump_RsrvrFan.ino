@@ -33,6 +33,7 @@ const float TANK_FULL_DISTANCE_CM = 10.0;
 const float TANK_EMPTY_DISTANCE_CM = 80.0;
 const float RESERVOIR_FAN_WATER_TEMP_C = 28.0;
 const float EXHAUST_FAN_AIR_TEMP_C = 35.0;
+const float EXHAUST_FAN_AIR_TEMP_OFF_C = 30.0;
 const float EXHAUST_FAN_HUMIDITY_PERCENT = 90.0;
 const unsigned long SENSOR_INTERVAL_MS = 1000;
 const unsigned long CLOCK_DISPLAY_INTERVAL_MS = 1000;
@@ -296,9 +297,19 @@ void applyAutomaticMode(float airTemperature, float waterTemperature, float humi
   setAutomaticChannel(0, !isnan(waterLevel) && waterLevel < 30.0);
   setAutomaticChannel(1, !isnan(waterTemperature) && waterTemperature >= RESERVOIR_FAN_WATER_TEMP_C);
 
-  bool exhaustFanShouldBeOn =
-      (!isnan(airTemperature) && airTemperature >= EXHAUST_FAN_AIR_TEMP_C) ||
-      (!isnan(humidity) && humidity >= EXHAUST_FAN_HUMIDITY_PERCENT);
+  bool exhaustFanShouldBeOn = relayState[3];
+  if (!isnan(airTemperature)) {
+    if (airTemperature >= EXHAUST_FAN_AIR_TEMP_C) {
+      exhaustFanShouldBeOn = true;
+    } else if (
+        airTemperature <= EXHAUST_FAN_AIR_TEMP_OFF_C &&
+        (isnan(humidity) || humidity < EXHAUST_FAN_HUMIDITY_PERCENT)) {
+      exhaustFanShouldBeOn = false;
+    }
+  }
+  if (!isnan(humidity) && humidity >= EXHAUST_FAN_HUMIDITY_PERCENT) {
+    exhaustFanShouldBeOn = true;
+  }
   setAutomaticChannel(3, exhaustFanShouldBeOn);
 }
 

@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 CACHE_RELAY_2 = "hydroverde_relay_2"
 CACHE_RELAY_4 = "hydroverde_relay_4"
+CACHE_CONTROL_MODE = "hydroverde_control_mode"
 
 
 def send_telegram_alert(message):
@@ -49,6 +50,9 @@ def _update_state(alert_type, should_be_active):
 
 
 def _update_automatic_fans():
+    if cache.get(CACHE_CONTROL_MODE, "Manual") != "Automatic":
+        return
+
     water_temperature = Reading.objects.filter(
         water_temperature__isnull=False,
     ).first()
@@ -76,13 +80,23 @@ def _update_automatic_fans():
     if air_temperature is None and humidity is None:
         return
 
-    fan_should_be_on = (
-        air_temperature is not None
-        and air_temperature.temperature >= settings.EXHAUST_FAN_AIR_TEMP_C
-    ) or (
+    fan_should_be_on = bool(cache.get(CACHE_RELAY_4, False))
+    if air_temperature is not None:
+        if air_temperature.temperature >= settings.EXHAUST_FAN_AIR_TEMP_C:
+            fan_should_be_on = True
+        elif (
+            air_temperature.temperature <= settings.EXHAUST_FAN_AIR_TEMP_OFF_C
+            and (
+                humidity is None
+                or humidity.humidity < settings.ALERT_HIGH_HUMIDITY_PERCENT
+            )
+        ):
+            fan_should_be_on = False
+    if (
         humidity is not None
         and humidity.humidity >= settings.ALERT_HIGH_HUMIDITY_PERCENT
-    )
+    ):
+        fan_should_be_on = True
     cache.set(CACHE_RELAY_4, fan_should_be_on, timeout=None)
 
 
@@ -121,12 +135,15 @@ def process_reading(reading):
                     f"(alert at {settings.ALERT_HIGH_WATER_TEMP_C:.1f}°C)."
                 )
 
-        if reading.humidity is not None:
-            active = reading.humidity >= settings.ALERT_HIGH_HUMIDITY_PERCENT
-            if _update_state("high_humidity", active):
+        if (
+            reading.temperature is not None
+            and reading.device_id not in settings.WATER_TEMPERATURE_DEVICE_IDS
+        ):
+            active = reading.temperature >= settings.ALERT_HIGH_AIR_TEMP_C
+            if _update_state("hot_air", active):
                 alerts.append(
-                    f"Humidity is too high: {reading.humidity:.1f}% "
-                    f"(alert at {settings.ALERT_HIGH_HUMIDITY_PERCENT:.1f}%)."
+                    f"Air temperature is high: {reading.temperature:.1f}°C "
+                    f"(alert at {settings.ALERT_HIGH_AIR_TEMP_C:.1f}°C)."
                 )
 
     if alerts:

@@ -15,8 +15,7 @@ import {
 } from '../lib/api';
 import { colors } from '../lib/theme';
 import { useSensors } from '../lib/useSensors';
-import { getLettuceProfile, isOutsideTarget } from '../lib/lettuceProfiles';
-import { useCropProfile } from '../lib/CropProfileContext';
+import { getSensorAlerts } from '../lib/sensorAlerts';
  
 function getGreeting() {
   const hour = new Date().getHours();
@@ -42,34 +41,17 @@ export default function HomeScreen() {
   const [telegramError, setTelegramError] = useState('');
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const { reading: latestReading } = useSensors();
-  const { profileId } = useCropProfile();
-  const cropProfile = getLettuceProfile(profileId);
   const lastWebAlertRef = useRef('');
 
   useEffect(() => {
     if (Platform.OS !== 'web' || !latestReading) return;
-    const alerts: string[] = [];
-    if (isOutsideTarget(latestReading.water_level, cropProfile.water_level)) {
-      alerts.push(`Water level is outside the ${cropProfile.water_level.min}-${cropProfile.water_level.max}% target: ${latestReading.water_level}%`);
-    }
-    if (isOutsideTarget(latestReading.ph, cropProfile.ph)) {
-      alerts.push(`pH is outside the ${cropProfile.ph.min}-${cropProfile.ph.max} target: ${latestReading.ph}`);
-    }
-    if (isOutsideTarget(latestReading.temperature, cropProfile.temperature)) {
-      alerts.push(`Temperature is outside the ${cropProfile.temperature.min}-${cropProfile.temperature.max} C target: ${latestReading.temperature} C`);
-    }
-    if (isOutsideTarget(latestReading.water_temperature, cropProfile.water_temperature)) {
-      alerts.push(`Water temperature is outside the ${cropProfile.water_temperature.min}-${cropProfile.water_temperature.max} C target: ${latestReading.water_temperature} C`);
-    }
-    if (isOutsideTarget(latestReading.humidity, cropProfile.humidity)) {
-      alerts.push(`Humidity is outside the ${cropProfile.humidity.min}-${cropProfile.humidity.max}% target: ${latestReading.humidity}%`);
-    }
+    const alerts = getSensorAlerts(latestReading);
     const alertKey = `${latestReading.created_at}|${alerts.join('|')}`;
     if (alerts.length && alertKey !== lastWebAlertRef.current) {
       lastWebAlertRef.current = alertKey;
       window.alert(`HydroVerde alert\n\n${alerts.join('\n')}`);
     }
-  }, [latestReading, cropProfile]);
+  }, [latestReading]);
 
   useEffect(() => {
     const interval = setInterval(() => setCurrentTime(new Date()), 1000);
