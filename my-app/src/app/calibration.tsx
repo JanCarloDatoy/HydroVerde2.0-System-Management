@@ -1,91 +1,28 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Redirect, useRouter } from 'expo-router';
-import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useState } from 'react';
 import { useAuth } from '../lib/AuthContext';
+import { useCropProfile } from '../lib/CropProfileContext';
+import { formatSensorTarget, getLettuceProfile, lettuceProfiles } from '../lib/lettuceProfiles';
 import { colors } from '../lib/theme';
-
-type LettuceProfile =
-  | 'romaine'
-  | 'batavia'
-  | 'butterhead'
-  | 'crisphead'
-  | 'looseleaf'
-  | 'oakleaf'
-  | 'lollo'
-  | 'other';
-
-const profiles: {
-  id: LettuceProfile;
-  name: string;
-  description: string;
-  phRange: string;
-  waterTemperatureRange: string;
-}[] = [
-  {
-    id: 'romaine',
-    name: 'Romaine / Cos',
-    description: 'Examples: Parris Island, Little Gem',
-    phRange: '5.5 - 6.5',
-    waterTemperatureRange: '18 - 22 °C',
-  },
-  {
-    id: 'batavia',
-    name: 'Batavia / Summercrisp',
-    description: 'Examples: Olmetie, Nevada',
-    phRange: '5.5 - 6.5',
-    waterTemperatureRange: '18 - 22 °C',
-  },
-  {
-    id: 'butterhead',
-    name: 'Butterhead / Bibb',
-    description: 'Examples: Buttercrunch, Bibb, Boston',
-    phRange: '5.5 - 6.5',
-    waterTemperatureRange: '18 - 22 °C',
-  },
-  {
-    id: 'crisphead',
-    name: 'Crisphead / Iceberg',
-    description: 'Examples: Great Lakes, Ithaca',
-    phRange: '5.5 - 6.5',
-    waterTemperatureRange: '18 - 22 °C',
-  },
-  {
-    id: 'looseleaf',
-    name: 'Looseleaf (green or red)',
-    description: 'Examples: Black Seeded Simpson, Red Sails',
-    phRange: '5.5 - 6.5',
-    waterTemperatureRange: '18 - 22 °C',
-  },
-  {
-    id: 'oakleaf',
-    name: 'Oakleaf (green or red)',
-    description: 'Green Oakleaf and Red Oakleaf types',
-    phRange: '5.5 - 6.5',
-    waterTemperatureRange: '18 - 22 °C',
-  },
-  {
-    id: 'lollo',
-    name: 'Lollo (green or red)',
-    description: 'Examples: Lollo Bionda, Lollo Rossa',
-    phRange: '5.5 - 6.5',
-    waterTemperatureRange: '18 - 22 °C',
-  },
-  {
-    id: 'other',
-    name: 'Other lettuce cultivar',
-    description: 'Use this general profile if your cultivar is not listed',
-    phRange: '5.5 - 6.5',
-    waterTemperatureRange: '18 - 22 °C',
-  },
-];
 
 export default function CalibrationScreen() {
   const router = useRouter();
   const { user, loading } = useAuth();
-  const [selectedProfile, setSelectedProfile] = useState<LettuceProfile>('romaine');
-  const selected = profiles.find((profile) => profile.id === selectedProfile) ?? profiles[0];
+  const { profileId, loading: profileLoading, error: profileError, selectProfile } = useCropProfile();
+  const [saveError, setSaveError] = useState('');
+  const selected = getLettuceProfile(profileId);
+
+  const handleProfileSelect = async (nextProfileId: typeof profileId) => {
+    try {
+      await selectProfile(nextProfileId);
+      setSaveError('');
+    } catch (error: unknown) {
+      setSaveError(error instanceof Error ? error.message : 'Could not save crop profile.');
+    }
+  };
 
   if (loading) return null;
   if (!user) return <Redirect href="/auth/login" />;
@@ -107,16 +44,21 @@ export default function CalibrationScreen() {
         </View>
 
         <Text style={styles.intro}>
-          Choose a common lettuce type to see general hydroponic nutrient-solution targets.
+          Choose a lettuce type to apply its sensor target profile throughout the app.
         </Text>
 
+        {profileError || saveError ? (
+          <Text style={styles.errorText}>{saveError || profileError}</Text>
+        ) : null}
+
         <View style={styles.profileList}>
-          {profiles.map((profile) => {
-            const isSelected = selectedProfile === profile.id;
+          {lettuceProfiles.map((profile) => {
+            const isSelected = profileId === profile.id;
             return (
               <Pressable
                 key={profile.id}
-                onPress={() => setSelectedProfile(profile.id)}
+                onPress={() => handleProfileSelect(profile.id)}
+                disabled={profileLoading}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: isSelected }}
                 style={({ pressed }) => [
@@ -155,7 +97,15 @@ export default function CalibrationScreen() {
               <Text style={styles.targetLabel}>Solution pH</Text>
               <Text style={styles.targetHint}>Acidity / alkalinity</Text>
             </View>
-            <Text style={styles.targetValue}>{selected.phRange}</Text>
+            <Text style={styles.targetValue}>{formatSensorTarget(selected.ph, 1)}</Text>
+          </View>
+          <View style={styles.divider} />
+          <View style={styles.targetRow}>
+            <View>
+              <Text style={styles.targetLabel}>Air temperature</Text>
+              <Text style={styles.targetHint}>Growing area</Text>
+            </View>
+            <Text style={styles.targetValue}>{formatSensorTarget(selected.temperature)}</Text>
           </View>
           <View style={styles.divider} />
           <View style={styles.targetRow}>
@@ -163,25 +113,41 @@ export default function CalibrationScreen() {
               <Text style={styles.targetLabel}>Water temperature</Text>
               <Text style={styles.targetHint}>Nutrient-solution reservoir</Text>
             </View>
-            <Text style={styles.targetValue}>{selected.waterTemperatureRange}</Text>
+            <Text style={styles.targetValue}>{formatSensorTarget(selected.water_temperature)}</Text>
+          </View>
+          <View style={styles.divider} />
+          <View style={styles.targetRow}>
+            <View>
+              <Text style={styles.targetLabel}>Humidity</Text>
+              <Text style={styles.targetHint}>Growing area</Text>
+            </View>
+            <Text style={styles.targetValue}>{formatSensorTarget(selected.humidity)}</Text>
+          </View>
+          <View style={styles.divider} />
+          <View style={styles.targetRow}>
+            <View>
+              <Text style={styles.targetLabel}>Water level</Text>
+              <Text style={styles.targetHint}>Reservoir</Text>
+            </View>
+            <Text style={styles.targetValue}>{formatSensorTarget(selected.water_level)}</Text>
           </View>
           <View style={styles.divider} />
           <View style={styles.targetRow}>
             <View>
               <Text style={styles.targetLabel}>EC</Text>
-              <Text style={styles.targetHint}>Electrical conductivity (mS/cm)</Text>
+              <Text style={styles.targetHint}>Crop target; no EC sensor connected</Text>
             </View>
-            <Text style={styles.targetValue}>1.4 - 1.8</Text>
+            <Text style={styles.targetValue}>{selected.ecRange}</Text>
           </View>
         </View>
 
         <View style={styles.note}>
           <Ionicons name="information-circle-outline" size={20} color={colors.leafDark} />
           <Text style={styles.noteText}>
-            These are general starting ranges, not sensor calibration offsets or cultivar-specific
-            guarantees. Common lettuce types share similar hydroponic pH and reservoir-temperature
-            targets; adjust for your nutrient supplier's instructions, growing stage, and plant
-            response.
+            Selecting a type saves these target ranges for sensor alerts and reports throughout the
+            app. They are general lettuce starting ranges, not hardware calibration offsets or
+            cultivar-specific guarantees. Common lettuce types share similar starting ranges; adjust
+            for your nutrient supplier&apos;s instructions, growing stage, and plant response.
           </Text>
         </View>
 
@@ -214,6 +180,7 @@ const styles = StyleSheet.create({
   headerSpacer: { width: 40 },
   title: { fontSize: 20, fontWeight: '800', color: colors.ink },
   intro: { fontSize: 15, lineHeight: 22, color: colors.muted, marginTop: 24 },
+  errorText: { fontSize: 13, lineHeight: 19, color: colors.error, marginTop: 12 },
   profileList: { gap: 10, marginTop: 20 },
   profileOption: {
     flexDirection: 'row',

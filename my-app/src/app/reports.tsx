@@ -17,6 +17,8 @@ import { useAuth } from '../lib/AuthContext';
 import { colors } from '../lib/theme';
 import { getReadingHistory } from '../lib/api';
 import AnimatedButton from '../components/AnimatedButton';
+import { getLettuceProfile, isOutsideTarget } from '../lib/lettuceProfiles';
+import { useCropProfile } from '../lib/CropProfileContext';
 
 type ReportType = 'System Summary' | 'Sensor Analysis' | 'Device Activity';
 type DateRange = 'Last 24 hours' | 'Last 7 days' | 'Last 30 days';
@@ -85,6 +87,8 @@ function ReportToggle({
 export default function Reports() {
   const router = useRouter();
   const { user, loading, token } = useAuth();
+  const { profileId } = useCropProfile();
+  const cropProfile = getLettuceProfile(profileId);
   const [reportType, setReportType] = useState<ReportType>('System Summary');
   const [dateRange, setDateRange] = useState<DateRange>('Last 7 days');
   const [format, setFormat] = useState<ExportFormat>('PDF');
@@ -177,9 +181,11 @@ export default function Reports() {
 
     if (includeAlerts) {
       const alerts: string[] = [];
-      if (latestReading?.water_level != null && latestReading.water_level < 30) alerts.push('Water level is below the recommended range.');
-      if (latestReading?.ph != null && (latestReading.ph < 5.5 || latestReading.ph > 7.5)) alerts.push('pH level is outside the recommended range.');
-      if (latestReading?.temperature != null && (latestReading.temperature < 18 || latestReading.temperature > 28)) alerts.push('Temperature is outside the recommended range.');
+      if (isOutsideTarget(latestReading?.water_level ?? null, cropProfile.water_level)) alerts.push(`Water level is outside the ${cropProfile.water_level.min}-${cropProfile.water_level.max}% target.`);
+      if (isOutsideTarget(latestReading?.ph ?? null, cropProfile.ph)) alerts.push(`pH level is outside the ${cropProfile.ph.min}-${cropProfile.ph.max} target.`);
+      if (isOutsideTarget(latestReading?.temperature ?? null, cropProfile.temperature)) alerts.push(`Temperature is outside the ${cropProfile.temperature.min}-${cropProfile.temperature.max} C target.`);
+      if (isOutsideTarget(latestReading?.water_temperature ?? null, cropProfile.water_temperature)) alerts.push(`Water temperature is outside the ${cropProfile.water_temperature.min}-${cropProfile.water_temperature.max} C target.`);
+      if (isOutsideTarget(latestReading?.humidity ?? null, cropProfile.humidity)) alerts.push(`Humidity is outside the ${cropProfile.humidity.min}-${cropProfile.humidity.max}% target.`);
       lines.push('ALERTS');
       lines.push(filteredReadings.length ? alerts.length ? alerts.join('\n') : 'No threshold alerts in the latest reading.' : 'No readings available for this period.');
       lines.push('');
@@ -196,7 +202,7 @@ export default function Reports() {
     }
 
     return lines.join('\n');
-  }, [dateRange, filteredReadings, includeAlerts, includeCharts, includeDevices, latestReading, reportType]);
+  }, [cropProfile, dateRange, filteredReadings, includeAlerts, includeCharts, includeDevices, latestReading, reportType]);
 
   if (loading) return null;
   if (!user) return <Redirect href="/auth/login" />;
