@@ -20,7 +20,7 @@ const bool ACTIVE_LOW = true;
 const uint8_t RELAY_ON = ACTIVE_LOW ? LOW : HIGH;
 const uint8_t RELAY_OFF = ACTIVE_LOW ? HIGH : LOW;
 const unsigned long RELAY_POLL_MS = 2000;
-const unsigned long CONTROL_POLL_MS = 5000;
+const unsigned long CONTROL_POLL_MS = 2000;
 const unsigned long WIFI_RETRY_MS = 10000;
 
 #define DHT_PIN 13
