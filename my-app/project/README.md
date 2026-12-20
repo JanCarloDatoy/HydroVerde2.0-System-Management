@@ -1,5 +1,10 @@
 # HydroVerde backend (Django + DRF)
 
+For an offline Raspberry Pi deployment, leave `DATABASE_URL` unset to use the
+local SQLite database. The Raspberry Pi hotspot, web/API proxy, startup service,
+and ESP32 setup are documented in the repository's root `README.md`. The local
+API and WebSocket endpoints are served from `http://192.168.4.1`.
+
 ## Run
     python -m venv venv && source venv/bin/activate   # Windows: venv\Scripts\activate
     pip install -r requirements.txt
@@ -21,7 +26,7 @@ Unset it to fall back to local SQLite.
 
 ## Frontend
 Copy frontend-changes/api.js and AuthContext.jsx into the app's lib/ folder (delete db.js),
-and set EXPO_PUBLIC_API_URL in the Expo app's .env.
+and set `EXPO_PUBLIC_API_URL` in the Expo app's `.env` when not using the default local Pi URL.
 
 ## Real-time monitoring
 The app's `SensorDashboard` updates live (with a Live / Offline / No new data badge) from either path:

@@ -35,7 +35,137 @@ npm run reset-project
 
 This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
 
-## Deploy the HydroVerde app
+## Run locally on a Raspberry Pi 4
+
+The Pi can host the dashboard, Django API, local SQLite database, and a private
+Wi-Fi hotspot. The ESP32 and phones connect to the Pi's `HydroVerde` network.
+The hotspot DNS and HTTP server are configured as a captive portal, so phones
+that support captive-portal detection should offer to open the dashboard.
+Phones may not launch a browser automatically; the address is always
+`http://192.168.4.1/`. This local-only setup does not provide internet access to
+hotspot clients. The local API uses HTTP, so only connect trusted devices to
+this password-protected Wi-Fi network.
+
+These deployment files target Raspberry Pi OS Bookworm with the built-in
+`wlan0` interface. Use a keyboard/monitor or wired Ethernet while setting up:
+marking `wlan0` unmanaged disconnects Wi-Fi administration sessions.
+Have a checkout of this repository on the Pi and run the Linux commands below
+from its root directory.
+
+1. Install the local AP and web-server packages:
+
+   ```sh
+   sudo apt update
+   sudo apt install -y hostapd dnsmasq nginx chrony python3-venv rsync
+   ```
+
+2. Configure the hotspot and local DNS/web services:
+
+   ```sh
+   sudo cp my-app/deploy/raspberry-pi/hostapd.conf.example /etc/hostapd/hostapd.conf
+   sudo nano /etc/hostapd/hostapd.conf
+   sudo nano /etc/default/hostapd
+   sudo install -d /etc/systemd/network /etc/NetworkManager/conf.d
+   sudo cp my-app/deploy/raspberry-pi/dnsmasq.conf /etc/dnsmasq.d/hydroverde.conf
+   sudo cp my-app/deploy/raspberry-pi/wlan0.network /etc/systemd/network/20-wlan0.network
+   sudo cp my-app/deploy/raspberry-pi/unmanaged-wlan0.conf /etc/NetworkManager/conf.d/10-unmanaged-wlan0.conf
+   sudo cp my-app/deploy/raspberry-pi/nginx.conf /etc/nginx/sites-available/hydroverde
+   sudo ln -s /etc/nginx/sites-available/hydroverde /etc/nginx/sites-enabled/hydroverde
+   sudo rm -f /etc/nginx/sites-enabled/default
+   sudo systemctl restart NetworkManager
+   ```
+
+   Change `country_code` and `wpa_passphrase` in the hostapd file. Set
+   `DAEMON_CONF="/etc/hostapd/hostapd.conf"` in `/etc/default/hostapd`.
+   Add these two lines to `/etc/chrony/chrony.conf` so the ESP32 can use the Pi
+   for time synchronization and scheduled relay control:
+
+   ```text
+   allow 192.168.4.0/24
+   local stratum 10
+   ```
+
+   Make sure the Pi has the correct date/time before relying on scheduled relay
+   operation (for example, synchronize it while connected to the internet or
+   use a hardware RTC). Chrony serves that Pi clock to the ESP32 on the local
+   network.
+
+3. Configure the local backend and device key. Replace both placeholders with
+   private random values; use the same `DEVICE_API_KEY` value in the backend
+   environment and the ESP32's `secrets.h`. Do not commit these secrets.
+
+   ```sh
+   sudo useradd --system --home-dir /opt/hydroverde --create-home --shell /usr/sbin/nologin hydroverde
+   sudo install -d -o hydroverde -g hydroverde /opt/hydroverde/backend /opt/hydroverde/web
+   sudo rsync -a --exclude=db.sqlite3 my-app/project/backend/ /opt/hydroverde/backend/
+   sudo python3 -m venv /opt/hydroverde/venv
+   sudo /opt/hydroverde/venv/bin/pip install -r /opt/hydroverde/backend/requirements.txt
+   sudo chown -R hydroverde:hydroverde /opt/hydroverde
+   sudo nano /etc/hydroverde.env
+   ```
+
+   Put the following in `/etc/hydroverde.env`:
+
+   ```text
+   DJANGO_SECRET_KEY=replace-with-a-private-random-value
+   DJANGO_DEBUG=0
+   DJANGO_ALLOWED_HOSTS=192.168.4.1,localhost,127.0.0.1
+   DEVICE_API_KEY=replace-with-the-device-key
+   ```
+
+   Restrict the environment file to root:
+
+   ```sh
+   sudo chmod 600 /etc/hydroverde.env
+   ```
+
+   Copy `my-app/deploy/raspberry-pi/hydroverde.service` to
+   `/etc/systemd/system/hydroverde.service`, then enable the services:
+
+   ```sh
+   sudo cp my-app/deploy/raspberry-pi/hydroverde.service /etc/systemd/system/hydroverde.service
+   sudo systemctl unmask hostapd
+   sudo systemctl enable --now systemd-networkd dnsmasq hostapd chrony hydroverde nginx
+   sudo nginx -t
+   sudo systemctl restart nginx
+   ```
+
+4. Build the dashboard for the Pi's local API and install the generated static
+   site. Run these commands from `my-app` on a machine with Node.js/npm:
+
+   ```powershell
+   $env:EXPO_PUBLIC_API_URL = 'http://192.168.4.1/api'
+   npm ci
+   npm run build:web
+   ```
+
+   This avoids embedding any hosted API/Supabase URL in the local web build.
+   Copy the generated `my-app/dist` contents into `/opt/hydroverde/web` on the
+   Pi (for example, copy them to a temporary directory with `scp` and then use
+   `sudo cp -a` on the Pi), then ensure Nginx can read them:
+
+   ```sh
+   sudo chown -R root:root /opt/hydroverde/web
+   sudo chmod -R a+rX /opt/hydroverde/web
+   ```
+
+5. Copy `my-app/project/firmware/PHPump_WtrPump_RsrvrFan/secrets.example.h` to
+   `secrets.h`, set `WIFI_SSID` to `HydroVerde`, `WIFI_PASSWORD` to the hotspot
+   password, and set `DEVICE_KEY` to the backend's `DEVICE_API_KEY`. Flash the
+   local firmware at
+   `my-app/project/firmware/PHPump_WtrPump_RsrvrFan/PHPump_WtrPump_RsrvrFan.ino`.
+   The ESP32 sends HTTP to the Pi at `192.168.4.1` and gets its clock from the
+   Pi's Chrony service.
+
+6. Connect a phone to the `HydroVerde` Wi-Fi network. If its captive-portal
+   prompt does not appear, open `http://192.168.4.1/` manually. Check the API
+   with `http://192.168.4.1/health/`.
+
+The app and readings database then run locally without Render or Supabase.
+Password-reset email and Telegram notifications remain optional integrations
+and need internet connectivity and their respective service credentials.
+
+## Deploy the HydroVerde app to hosted services
 
 The web app is in `my-app` and is configured for Vercel. Set the Vercel project root directory to `my-app`; `vercel.json` builds the Expo web export into `dist`.
 

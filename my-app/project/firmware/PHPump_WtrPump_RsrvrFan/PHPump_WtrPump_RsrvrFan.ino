@@ -1,5 +1,4 @@
 #include <WiFi.h>
-#include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <DHT.h>
 #include <OneWire.h>
@@ -7,9 +6,9 @@
 #include <time.h>
 #include "secrets.h"
 
-const char* RELAY_URL = "https://hydroverde-api.onrender.com/api/readings/relay/";
-const char* CONTROL_URL = "https://hydroverde-api.onrender.com/api/readings/control/";
-const char* INGEST_URL = "https://hydroverde-api.onrender.com/api/readings/ingest/";
+const char* RELAY_URL = "http://192.168.4.1/api/readings/relay/";
+const char* CONTROL_URL = "http://192.168.4.1/api/readings/control/";
+const char* INGEST_URL = "http://192.168.4.1/api/readings/ingest/";
 const char* DEVICE_ID = "hydroverde-main-esp32";
 const char* TIME_ZONE = "Asia/Manila";
 const time_t MINIMUM_VALID_TIME = 1795132800;
@@ -49,7 +48,6 @@ unsigned long lastSensorSend = 0;
 unsigned long lastClockDisplay = 0;
 unsigned long lastWiFiAttempt = 0;
 bool wifiStatusReported = false;
-bool clockSynchronized = false;
 String controlMode = "Manual";
 String lightOnTime = "18:00";
 String lightOffTime = "05:00";
@@ -69,6 +67,7 @@ void connectWiFi() {
   if (WiFi.status() == WL_CONNECTED) {
     if (!wifiStatusReported) {
       wifiStatusReported = true;
+      configTzTime(TIME_ZONE, "192.168.4.1");
       Serial.printf("ESP32 WiFi connected, IP: %s\n", WiFi.localIP().toString().c_str());
     }
     return;
@@ -81,30 +80,9 @@ void connectWiFi() {
   Serial.println("Attempting WiFi connection.");
 }
 
-bool synchronizeClock() {
-  if (clockSynchronized || time(nullptr) >= MINIMUM_VALID_TIME) {
-    clockSynchronized = true;
-    return true;
-  }
-
-  configTzTime(TIME_ZONE, "pool.ntp.org", "time.cloudflare.com");
-  for (int attempt = 0; attempt < 20; attempt++) {
-    const time_t currentTime = time(nullptr);
-    if (currentTime >= MINIMUM_VALID_TIME) {
-      clockSynchronized = true;
-      Serial.printf("System time synchronized (UTC epoch): %lld\n", (long long)currentTime);
-      return true;
-    }
-    delay(500);
-  }
-
-  Serial.println("Unable to set system time; HTTPS certificate validation cannot continue.");
-  return false;
-}
-
 void printSystemClock() {
   const time_t currentTime = time(nullptr);
-  if (!clockSynchronized || currentTime < MINIMUM_VALID_TIME) return;
+  if (currentTime < MINIMUM_VALID_TIME) return;
 
   struct tm localTime;
   if (localtime_r(&currentTime, &localTime) == nullptr) return;
@@ -115,26 +93,22 @@ void printSystemClock() {
   }
 }
 
-bool beginSecureRequest(HTTPClient& http, WiFiClientSecure& client, const char* url) {
-  if (WiFi.status() != WL_CONNECTED || !synchronizeClock()) return false;
+bool beginLocalRequest(HTTPClient& http, WiFiClient& client, const char* url) {
+  if (WiFi.status() != WL_CONNECTED) return false;
 
-  client.useBuiltinCACertBundle();
-  http.setConnectTimeout(30000);
-  http.setTimeout(30000);
+  http.setConnectTimeout(5000);
+  http.setTimeout(5000);
   if (!http.begin(client, url)) {
-    Serial.println("Unable to start HTTPS request.");
+    Serial.println("Unable to start local HTTP request.");
     return false;
   }
   return true;
 }
 
-void printRequestError(WiFiClientSecure& client, int code) {
+void printRequestError(int code) {
   if (code >= 0) return;
 
   Serial.println(HTTPClient::errorToString(code));
-  char tlsError[128];
-  int tlsErrorCode = client.lastError(tlsError, sizeof(tlsError));
-  Serial.printf("TLS/socket error %d: %s\n", tlsErrorCode, tlsError);
 }
 
 bool parseRelayState(const String& response, int index, bool& state) {
@@ -180,8 +154,8 @@ String parseJsonString(const String& response, const String& field, const String
 
 void pollControlConfig() {
   HTTPClient http;
-  WiFiClientSecure client;
-  if (!beginSecureRequest(http, client, CONTROL_URL)) return;
+  WiFiClient client;
+  if (!beginLocalRequest(http, client, CONTROL_URL)) return;
   http.addHeader("X-Device-Key", DEVICE_KEY);
   int code = http.GET();
   if (code == 200) {
@@ -218,15 +192,15 @@ void pollControlConfig() {
     }
   } else {
     Serial.printf("GET control config -> %d\n", code);
-    printRequestError(client, code);
+    printRequestError(code);
   }
   http.end();
 }
 
 void pollRelayState() {
   HTTPClient http;
-  WiFiClientSecure client;
-  if (!beginSecureRequest(http, client, RELAY_URL)) return;
+  WiFiClient client;
+  if (!beginLocalRequest(http, client, RELAY_URL)) return;
   http.addHeader("X-Device-Key", DEVICE_KEY);
   int code = http.GET();
   if (code == 200) {
@@ -239,15 +213,15 @@ void pollRelayState() {
     }
   } else {
     Serial.printf("GET relay state -> %d\n", code);
-    printRequestError(client, code);
+    printRequestError(code);
   }
   http.end();
 }
 
 void updateRelayServer(int index, bool turnOn) {
   HTTPClient http;
-  WiFiClientSecure client;
-  if (!beginSecureRequest(http, client, RELAY_URL)) return;
+  WiFiClient client;
+  if (!beginLocalRequest(http, client, RELAY_URL)) return;
   http.addHeader("Content-Type", "application/json");
   http.addHeader("X-Device-Key", DEVICE_KEY);
 
@@ -256,7 +230,7 @@ void updateRelayServer(int index, bool turnOn) {
 
   int code = http.POST(body);
   Serial.printf("Server relay_%d -> %d\n", index + 1, code);
-  printRequestError(client, code);
+  printRequestError(code);
   if (code >= 0 && code != 200) Serial.println(http.getString());
   http.end();
 }
@@ -269,6 +243,7 @@ void setAutomaticChannel(int index, bool turnOn) {
 
 String currentLocalTime() {
   time_t now = time(nullptr);
+  if (now < MINIMUM_VALID_TIME) return "";
   struct tm localTime;
   if (localtime_r(&now, &localTime) == nullptr) return "";
   char text[6];
@@ -388,15 +363,15 @@ void sendSensorReadings() {
   body += "}";
 
   HTTPClient http;
-  WiFiClientSecure client;
-  if (!beginSecureRequest(http, client, INGEST_URL)) return;
+  WiFiClient client;
+  if (!beginLocalRequest(http, client, INGEST_URL)) return;
   http.addHeader("Content-Type", "application/json");
   http.addHeader("X-Device-Key", DEVICE_KEY);
   http.addHeader("X-Device-ID", DEVICE_ID);
 
   int code = http.POST(body);
   Serial.printf("POST reading -> %d\n", code);
-  printRequestError(client, code);
+  printRequestError(code);
   if (code >= 0 && code != 201) Serial.println(http.getString());
   http.end();
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
 
 // Derive ws:// URL from the same env var used for the REST API.
-const API = process.env.EXPO_PUBLIC_API_URL ?? 'http://10.0.2.2:8000/api';
+const API = process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.4.1/api';
 const WS_URL = API.replace(/^http/, 'ws').replace(/\/api\/?$/, '/ws/');
 
 // Connects while signed in, auto-reconnects, calls onMessage(obj) for each server message.
